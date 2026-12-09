@@ -10,6 +10,7 @@ pub mod instalacja;
 pub mod konto;
 pub mod sciezki;
 pub mod stale;
+pub mod uruchamianie;
 
 pub use http::Klient;
 pub use konto::Tokeny;

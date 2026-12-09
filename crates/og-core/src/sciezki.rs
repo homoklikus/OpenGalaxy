@@ -18,6 +18,11 @@ pub fn pamiec_podreczna() -> Result<PathBuf> {
     Ok(katalogi()?.cache_dir().to_path_buf())
 }
 
+/// `~/.local/share/opengalaxy` (prefiksy, sesje gry)
+pub fn dane() -> Result<PathBuf> {
+    Ok(katalogi()?.data_dir().to_path_buf())
+}
+
 /// Plik z tokenami konta (prawa 0600).
 pub fn plik_konta() -> Result<PathBuf> {
     Ok(konfiguracja()?.join("konto.json"))

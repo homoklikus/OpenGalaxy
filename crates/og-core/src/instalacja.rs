@@ -189,6 +189,19 @@ pub struct ZnacznikInstalacji {
 
 pub const PLIK_ZNACZNIKA: &str = ".opengalaxy.json";
 
+/// Gdy w katalogu leży już ta gra w wersji na inny system, nowa wersja idzie obok: „Tytuł (linux)”.
+fn katalog_bez_kolizji(k: PathBuf, s: System) -> PathBuf {
+    let inny = fs::read(k.join(PLIK_ZNACZNIKA))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<ZnacznikInstalacji>(&b).ok())
+        .is_some_and(|z| z.system != s.cs());
+    if !inny {
+        return k;
+    }
+    let nazwa = format!("{} ({})", k.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), s.cs());
+    k.with_file_name(nazwa)
+}
+
 /// Postęp – licznik pobranych bajtów (do raportowania z zewnątrz).
 #[derive(Clone, Default)]
 pub struct Postep(pub Arc<AtomicU64>);
@@ -486,7 +499,7 @@ pub async fn instaluj_v2(
         .with_context(|| format!("brak publicznego buildu generacji 2 dla {}", s.cs()))?;
     let repo = pobierz_zlib_json(k, &b.manifest_urls).await.context("manifest repozytorium")?;
     let katalog_gry = repo["installDirectory"].as_str().unwrap_or(product_id).to_string();
-    let katalog = katalog_bazowy.join(sciezka_wzgledna(&katalog_gry)?);
+    let katalog = katalog_bez_kolizji(katalog_bazowy.join(sciezka_wzgledna(&katalog_gry)?), s);
     let baza_cdn: Vec<String> = b
         .manifest_urls
         .iter()
@@ -599,6 +612,7 @@ pub async fn instaluj_v2(
         bajty,
     };
     fs::write(katalog.join(PLIK_ZNACZNIKA), serde_json::to_vec_pretty(&z)?)?;
+    crate::uruchamianie::zarejestruj(&z.product_id, &z.system, &katalog)?;
     Ok(z)
 }
 
@@ -658,7 +672,7 @@ pub async fn instaluj_linux(
         .context("brak instalatora linuksowego dla tej gry")?
         .clone();
     let nazwa_kat: String = d.tytul.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
-    let katalog = katalog_bazowy.join(nazwa_kat.trim());
+    let katalog = katalog_bez_kolizji(katalog_bazowy.join(nazwa_kat.trim()), System::Linux);
     gotowy_plan(&Plan {
         tytul: d.tytul.clone(),
         katalog: katalog.clone(),
@@ -743,6 +757,7 @@ pub async fn instaluj_linux(
         bajty,
     };
     fs::write(katalog.join(PLIK_ZNACZNIKA), serde_json::to_vec_pretty(&z)?)?;
+    crate::uruchamianie::zarejestruj(&z.product_id, &z.system, &katalog)?;
     Ok(z)
 }
 

@@ -23,3 +23,4 @@ installer/curl.log
 # lokalne
 lab/mcp/config.json
 lab/mcp/__pycache__/
+lab/zrzuty/

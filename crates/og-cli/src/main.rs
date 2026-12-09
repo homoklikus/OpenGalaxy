@@ -49,6 +49,39 @@ enum Polecenie {
         #[arg(long)]
         katalog: Option<std::path::PathBuf>,
     },
+    /// Zainstalowane gry.
+    Zainstalowane,
+    /// Wykryte runnery Wine/Proton (systemowe, Lutris, Steam).
+    Runnery,
+    /// Uruchom zainstalowaną grę.
+    Graj {
+        /// Id produktu, klucz (gog_…) albo fragment tytułu zainstalowanej gry.
+        gra: String,
+        /// Która wersja, gdy zainstalowano kilka: linux | windows.
+        #[arg(long)]
+        system: Option<String>,
+        /// Runner dla wersji Windows (nazwa z `og runnery`, wystarczy fragment).
+        #[arg(long)]
+        runner: Option<String>,
+        /// Inne zadanie z goggame-*.info (np. „Graphic Mode Setup”).
+        #[arg(long)]
+        zadanie: Option<String>,
+        /// Uruchom przez gamemoderun.
+        #[arg(long)]
+        gamemode: bool,
+        /// Nakładka MangoHud.
+        #[arg(long)]
+        mangohud: bool,
+        /// Zapamiętaj podane opcje jako ustawienia tej gry.
+        #[arg(long)]
+        zapamietaj: bool,
+        /// Gry DOS w wersji linux: systemowy | wbudowany.
+        #[arg(long)]
+        dosbox: Option<String>,
+        /// Tylko pokaż, co zostałoby uruchomione.
+        #[arg(long)]
+        sucho: bool,
+    },
     /// Diagnostyka: GET z autoryzacją, wypisuje JSON.
     Api { url: String },
     /// Biblioteka gier (galaxy-library + gamesdb).
@@ -84,6 +117,11 @@ async fn main() -> Result<()> {
         Polecenie::Ja => ja().await,
         Polecenie::Systemy { gra } => systemy(&gra).await,
         Polecenie::Zainstaluj { gra, system, jezyk, katalog } => zainstaluj(&gra, system, &jezyk, katalog).await,
+        Polecenie::Zainstalowane => zainstalowane(),
+        Polecenie::Runnery => runnery(),
+        Polecenie::Graj { gra, system, runner, zadanie, gamemode, mangohud, dosbox, zapamietaj, sucho } => {
+            graj(&gra, system.as_deref(), runner, dosbox, zadanie.as_deref(), gamemode, mangohud, zapamietaj, sucho)
+        }
         Polecenie::Api { url } => {
             let v: Value = Klient::z_dysku()?.get_json(&url).await?;
             println!("{}", serde_json::to_string_pretty(&v)?);
@@ -306,6 +344,92 @@ async fn zainstaluj(gra: &str, system: Option<String>, jezyk: &str, katalog: Opt
         z.system,
         z.metoda,
         z.jezyk
+    );
+    Ok(())
+}
+
+fn zainstalowane() -> Result<()> {
+    use og_core::uruchamianie as u;
+    let gry = u::zainstalowane();
+    if gry.is_empty() {
+        println!("Brak zainstalowanych gier (og zainstaluj <gra>).");
+    }
+    for g in &gry {
+        let z = &g.znacznik;
+        let ust = u::Ustawienia::wczytaj(&z.product_id);
+        println!(
+            "{:<12} {:<8} {:>9}  {}{}\n             {}",
+            z.product_id,
+            z.system,
+            mb(z.bajty),
+            z.tytul,
+            ust.runner.map(|r| format!("  [runner: {r}]")).unwrap_or_default(),
+            g.katalog.display()
+        );
+    }
+    Ok(())
+}
+
+fn runnery() -> Result<()> {
+    use og_core::uruchamianie as u;
+    let r = u::wykryj_runnery();
+    let dom = u::runner_domyslny(&r).map(|x| x.nazwa.clone());
+    for x in &r {
+        println!(
+            "{} {:<32} {:<7} {:<14} {}",
+            if Some(&x.nazwa) == dom.as_ref() { "*" } else { " " },
+            x.nazwa,
+            format!("{:?}", x.rodzaj).to_lowercase(),
+            x.zrodlo,
+            x.plik.display()
+        );
+    }
+    println!("\n* domyślny dla gier Windows (zmiana dla gry: og graj <gra> --runner <nazwa> --zapamietaj)");
+    Ok(())
+}
+
+fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: Option<String>, zadanie: Option<&str>, gamemode: bool, mangohud: bool, zapamietaj: bool, sucho: bool) -> Result<()> {
+    use og_core::uruchamianie as u;
+    let g = u::znajdz(gra, system)?;
+    let id = g.znacznik.product_id.clone();
+    let mut ust = u::Ustawienia::wczytaj(&id);
+    if runner.is_some() {
+        ust.runner = runner;
+    }
+    if let Some(d) = dosbox {
+        anyhow::ensure!(d == "systemowy" || d == "wbudowany", "--dosbox: systemowy albo wbudowany");
+        ust.dosbox = Some(d);
+    }
+    ust.gamemode |= gamemode;
+    ust.mangohud |= mangohud;
+    let r = u::wykryj_runnery();
+    if let Some(n) = &ust.runner {
+        // zapisujemy pełną nazwę, nie fragment
+        ust.runner = Some(u::runner_po_nazwie(&r, n)?.nazwa.clone());
+    }
+    if zapamietaj {
+        ust.zapisz(&id)?;
+        println!("Zapisano ustawienia gry {}.", g.znacznik.tytul);
+    }
+    let plan = u::zaplanuj(&g, &ust, &r, zadanie)?;
+    println!("Uruchamiam {}: {}", g.znacznik.tytul, plan.opis);
+    if sucho {
+        println!("  katalog: {}", plan.katalog_roboczy.display());
+        for (k, v) in &plan.srodowisko {
+            println!("  {k}={v}");
+        }
+        println!("  {} {} {:?}", plan.nakladki.join(" "), plan.program.display(), plan.argumenty);
+        return Ok(());
+    }
+    let s = u::uruchom(&plan, &id)?;
+    if s.sekundy < 5 {
+        eprintln!("Uwaga: gra zakończyła się po {} s – sprawdź komunikaty powyżej.", s.sekundy);
+    }
+    println!(
+        "Koniec gry po {} min {} s (kod wyjścia {}).",
+        s.sekundy / 60,
+        s.sekundy % 60,
+        s.kod_wyjscia.map(|k| k.to_string()).unwrap_or("-".into())
     );
     Ok(())
 }
