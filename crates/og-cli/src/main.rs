@@ -125,10 +125,15 @@ async fn lista(wszystko: bool, json: bool) -> Result<()> {
     let wybor: Vec<_> = if wszystko { gry.iter().collect() } else { posiadane.clone() };
     for g in &wybor {
         let o = g.opis.as_ref();
+        let czas = match &g.czas {
+            Some(c) if c.minuty > 0 => format!("{}h{:02}", c.minuty / 60, c.minuty % 60),
+            _ => "-".into(),
+        };
         println!(
-            "{:<24} {:<6} {}{}",
+            "{:<24} {:<6} {:>8}  {}{}",
             g.klucz,
             o.map(|o| o.typ.as_str()).unwrap_or("?"),
+            czas,
             o.map(|o| o.tytul.as_str()).unwrap_or("<brak opisu>"),
             if g.wydanie.hidden { "  [ukryta]" } else { "" }
         );
@@ -142,6 +147,9 @@ async fn lista(wszystko: bool, json: bool) -> Result<()> {
         posiadane.len(),
         posiadane.len() - biblioteka::widoczne_gry(&gry).len()
     );
+    let z_czasem = posiadane.iter().filter(|g| g.czas.as_ref().is_some_and(|c| c.minuty > 0)).count();
+    let suma: u64 = gry.iter().filter_map(|g| g.czas.as_ref()).map(|c| c.minuty).sum();
+    eprintln!("Czas gry: {z_czasem} gier z czasem > 0, łącznie {} h (wszystkie wydania)", suma / 60);
     for g in gry.iter().filter(|g| g.blad_opisu.is_some()).take(5) {
         eprintln!("  brak opisu {}: {}", g.klucz, g.blad_opisu.as_deref().unwrap_or(""));
     }

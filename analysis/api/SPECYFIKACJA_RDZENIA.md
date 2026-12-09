@@ -43,7 +43,12 @@ drugim starcie – klient trzyma cache w `ProgramData/GOG.com/Galaxy/storage/eta
 
 ## 3. Granie i statystyki
 - `GET https://gameplay.gog.com/users/{uid}/touches` → `{limit, page_token, items[{release_per_platform_id, date_touched}]}` (ostatnio dotykane gry, stronicowanie tokenem).
-- `GET https://gameplay.gog.com/users/{uid}/external_game_time_stats?_version=…` (czas gry na innych platformach).
+- **Czas gry (wszystkie platformy, także GOG)**: `GET https://gameplay.gog.com/users/{uid}/external_game_time_stats?_version=2` →
+  `{limit: 200, page_token, next_page_token?, items[{release_per_platform_id, last_played_date (unix), game_time{time_sum (minuty)}}]}`.
+  Stronicowanie `&page_token=<next_page_token>` (Galaxy wykrywa pętle tokenów). Zweryfikowane: `og` = tabela `GameTimes` Galaxy dla 180/180 wydań.
+- Inne ścieżki gameplay z binarki: `external_releases/{}/users/{}/sessions`, `…/sessions_sum`, `games/{}/users/{}/sessions`,
+  `users/{}/external_game_time_sums(_per_platform)`, `users/{}/external_achievements(_stats)`, `external_releases/{}/users/{}/achievements`,
+  `releases/{}/users/{}/touches`, `users/{}/friends_recently_played`, `users/{}/games/{}/friends_recent_activity|friends_owning_game`.
 - Zapisy w chmurze: `GET https://cloudstorage.gog.com/v2/users/{uid}/containers?limit=50&page=1` →
   `{pagination{page, limit, pages}, items[{games[], container{size, files, space_id, quota}}]}`.
 
@@ -64,3 +69,10 @@ drugim starcie – klient trzyma cache w `ProgramData/GOG.com/Galaxy/storage/eta
 `insights-collector.gog.com/clients/{id}/events` (np. `client_launched`, `account_type: admin`), `galaxy-client-reports.gog.com/problem.php`
 (raporty błędów, m.in. `isRunningOnWine`), `galaxy-logs-collector.gog.com` (CrashReporter), `galaxy-log.gog.com` (GalaxyCommunication).
 Blokada: hak `getaddrinfo`/`gethostbyname` w `lab/frida/gadget_tls.js` (tylko procesy GOG).
+
+## Lokalny stan GOG Galaxy (`ProgramData/GOG.com/Galaxy/storage`)
+- `galaxy-2.0.db` (86 tabel): m.in. LibraryReleases, LicensedReleases, ReleaseKeys, GamePieces (+GamePieceTypes: 29 typów), GameTimes(userId, releaseKey, minutesInGame),
+  LastPlayedDates, Achievements/UserAchievements/LocalizedAchievements, Builds, Products, Manifests, CloudSaves*, ProductAuthorizations, WebCache*.
+- `etags.db`: tabela ETags(requestUrlHash = **MD5 pełnego URL**, eTag, response = treść skompresowana zlib/gzip, requestedAt) – lokalny bufor odpowiedzi
+  (pozwala odczytać odpowiedzi, które w nagraniu przyszły jako 304).
+- `jobs.db`: kolejka zadań (pobieranie/instalacja) – do zbadania w R5.

@@ -34,10 +34,10 @@
   "tor": "Rozbiór GOG Galaxy",
   "nazwa": "Model danych",
   "zakres": "game pieces, klucze gier, bazy sqlite",
-  "postep": 45,
+  "postep": 55,
   "stan": "w toku",
   "bramka": "Opisany schemat GamesPiecesData i baz storage; bibliotekę da się odtworzyć z API",
-  "gdzie": "Algorytm biblioteki poznany: galaxy-library (180 wydań) + gamesdb (typ gra/DLC) = 103 gry; ponad 25 typów kawałków danych gry; baz sqlite jeszcze nie otwierano"
+  "gdzie": "Reguły biblioteki potwierdzone na żywo (certyfikat wydania, typy game/mod/dlc/spam, ukryte w liczniku); ponad 25 typów kawałków danych gry; baz sqlite jeszcze nie otwierano"
  },
  {
   "etap": "R4",
@@ -94,20 +94,20 @@
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Konto",
   "zakres": "logowanie OAuth, odświeżanie tokenu",
-  "postep": 70,
-  "stan": "w toku",
+  "postep": 100,
+  "stan": "zrobione",
   "bramka": "Logowanie i odświeżanie tokenu bez oficjalnego klienta",
-  "gdzie": "Kod gotowy w og-core: logowanie przez przeglądarkę (kod autoryzacji), odświeżanie, zapis tokenów 0600; czeka na próbę logowania na prawdziwym koncie"
+  "gdzie": "og login / og odswiez działają na prawdziwym koncie: kod z przeglądarki wymieniony na tokeny, odświeżanie i automatyczne ponowienie po 401; tokeny w ~/.config/opengalaxy (0600)"
  },
  {
   "etap": "I2",
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Biblioteka",
   "zakres": "gry GOG i innych platform",
-  "postep": 40,
+  "postep": 75,
   "stan": "w toku",
   "bramka": "Ta sama lista 103 gier co w oficjalnym kliencie, z okładkami i czasem gry",
-  "gdzie": "Algorytm biblioteki zaimplementowany (galaxy-library + gamesdb, filtr gier); czeka na porównanie z 103 grami po zalogowaniu"
+  "gdzie": "og biblioteka zwraca 103 gry jak GOG Galaxy (180 wydań, X-Gog-Library-Cert, typy game+mod, ukryte wliczane); okładki z gamesdb; brak jeszcze czasu gry"
  },
  {
   "etap": "I3",

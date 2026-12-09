@@ -65,6 +65,8 @@ pub struct Gra {
     pub wydanie: Wydanie,
     pub opis: Option<OpisWydania>,
     pub blad_opisu: Option<String>,
+    /// Czas gry z gameplay.gog.com (brak = nigdy nie grano lub usługa niedostępna).
+    pub czas: Option<crate::gameplay::CzasGry>,
 }
 
 fn tekst_lokalizowany(v: &Value) -> String {
@@ -114,13 +116,18 @@ pub async fn opis(k: &Klient, w: &Wydanie) -> Result<OpisWydania> {
 
 /// Cała biblioteka z opisami (zapytania do gamesdb równolegle, jak w Galaxy).
 pub async fn biblioteka(k: &Klient) -> Result<(Vec<Gra>, Option<u64>)> {
-    let (ws, total) = wydania(k).await?;
+    let ((ws, total), czasy) = tokio::try_join!(wydania(k), async {
+        // czas gry jest dodatkiem – jego brak nie blokuje biblioteki
+        Ok(crate::gameplay::czasy_gry(k).await.unwrap_or_default())
+    })?;
+    let czasy = &czasy;
     let mut gry: Vec<Gra> = stream::iter(ws.into_iter().map(|w| async move {
         let r = opis(k, &w).await;
         Gra {
             klucz: w.klucz(),
             opis: r.as_ref().ok().cloned(),
             blad_opisu: r.err().map(|e| format!("{e:#}")),
+            czas: czasy.get(&w.klucz()).cloned(),
             wydanie: w,
         }
     }))
