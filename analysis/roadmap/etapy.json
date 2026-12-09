@@ -54,10 +54,10 @@
   "tor": "Rozbiór GOG Galaxy",
   "nazwa": "Pobieranie i instalacja",
   "zakres": "content-system, depoty, łatki xdelta",
-  "postep": 60,
+  "postep": 70,
   "stan": "w toku",
   "bramka": "Nagrana instalacja i aktualizacja małej gry",
-  "gdzie": "Nagrana instalacja Eye of the Beholder: builds, manifesty zlib, secure_link, fragmenty z CDN, zależności (DOSBox), stan zadań i goggame-*.info; brak jeszcze nagrania aktualizacji (łatki xdelta) i weryfikacji"
+  "gdzie": "Nagrana instalacja Eye of the Beholder: builds, manifesty zlib, secure_link, fragmenty z CDN, zależności (DOSBox), stan zadań i goggame-*.info; brak jeszcze nagrania aktualizacji (łatki xdelta) i weryfikacji. Reguły depotów, support i zależności potwierdzone własną implementacją; Linux: instalatory offline (api.gog.com downloads). Brakuje nagrania aktualizacji (xdelta)."
  },
  {
   "etap": "R6",
@@ -113,11 +113,11 @@
   "etap": "I3",
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Pobieranie i instalacja",
-  "zakres": "instalacja, aktualizacja, weryfikacja",
-  "postep": 0,
-  "stan": "do zrobienia",
+  "zakres": "instalacja z wyborem systemu, aktualizacja, weryfikacja",
+  "postep": 60,
+  "stan": "w toku",
   "bramka": "Instalacja i aktualizacja gry z GOG natywnie na Linuksie",
-  "gdzie": "Nie zaczęte"
+  "gdzie": "og systemy / og zainstaluj --system linux|windows|osx (commit 40c47cb). Windows przez content-system v2: Eye of the Beholder 42/42 pliki identyczne z GOG Galaxy. Linux przez instalator MojoSetup (MD5, rozpakowanie bez uruchamiania skryptu): 50 plików, start.sh. Brakuje: aktualizacji, weryfikacji, odinstalowania."
  },
  {
   "etap": "I4",
