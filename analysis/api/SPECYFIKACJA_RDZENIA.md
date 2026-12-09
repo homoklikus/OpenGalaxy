@@ -100,3 +100,17 @@ Kolejność (GalaxyClient przez GnuTLS; wszystkie z X-Instance/X-Visit, część
 9. **Na dysku**: `<libraryPath>/<installDirectory>/` + `goggame-{id}.info` (`{buildId, clientId, gameId, language, languages, name,
    playTasks[{type: FileTask|URLTask, category: game|tool|document, isPrimary, path, arguments, workingDir, link}]}`) + `goggame-{id}.hashdb`,
    `__redist`, `__support`, `cloud_saves`. Dla gier DOS: `DOSBOX\dosbox.exe -conf "..\dosbox_*.conf" … -noconsole -c "exit"` → na Linuksie systemowy DOSBox z tymi samymi plikami .conf.
+10. **Reguły rozmieszczenia (sprawdzone na EoB)**: depoty produktu bazowego z `languages` ∋ `*` lub wybrany język; przy kolizji ścieżek wygrywa późniejszy depot.
+    Pliki z flagą `support`: `app\x` → katalog gry, `save\x` → katalog gry tylko gdy plik jeszcze nie istnieje. Zależności z `dependencies[]` produktu,
+    które w repozytorium mają `internal: true` (np. DOSBox074_2CS), idą do katalogu gry; pozostałe (DirectX, VC++) to redisty Windows – pomijane.
+    Wynik `og zainstaluj … --system windows`: 42/42 wspólne pliki identyczne (MD5) z instalacją Galaxy; różnice to tylko artefakty Galaxy/Inno
+    (`unins000.*`, `*.ico`, `goglog.ini`, `goggame-galaxyfilelist.ini`, skrót `.lnk`).
+
+## 7. Wybór systemu i instalatory offline (Linux)
+- Content-system zna tylko `windows` i `osx` (`/products/{id}/os/linux/builds` → 404 dla wszystkich sprawdzonych gier).
+- Wersje linuksowe: `GET api.gog.com/products/{id}?expand=downloads` → `downloads.installers[{os: windows|mac|linux, language, version, files[{downlink, size}]}]`;
+  `downlink` (Bearer) → JSON `{downlink, checksum}`; `checksum` → XML z `md5` całego pliku.
+- Instalator `.sh` = skrypt MojoSetup + doklejony ZIP. Nie uruchamiamy skryptu: czytamy ZIP, rozpakowujemy `data/noarch/*` do `<biblioteka>/<tytuł>`,
+  zachowując tryby uniksowe i dowiązania. Wynik: `start.sh`, `gameinfo` (tytuł/wersja), gra i własny DOSBox/biblioteki w podkatalogach.
+- OpenGalaxy: `og systemy <gra>` pokazuje dostępne systemy; `og zainstaluj <gra> --system linux|windows|osx`; domyślnie linux > windows > osx.
+  Znacznik `.opengalaxy.json` w katalogu gry: `{product_id, tytul, system, metoda, wersja, build_id, jezyk, pliki, bajty}`.

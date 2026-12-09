@@ -6,6 +6,7 @@
 pub mod biblioteka;
 pub mod gameplay;
 pub mod http;
+pub mod instalacja;
 pub mod konto;
 pub mod sciezki;
 pub mod stale;

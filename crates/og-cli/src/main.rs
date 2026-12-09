@@ -30,6 +30,27 @@ enum Polecenie {
     Wyloguj,
     /// Profil użytkownika (users.gog.com).
     Ja,
+    /// Na jakie systemy gra jest dostępna (content-system i instalatory).
+    Systemy {
+        /// Id produktu, klucz (gog_…) albo fragment tytułu.
+        gra: String,
+    },
+    /// Zainstaluj grę.
+    Zainstaluj {
+        /// Id produktu, klucz (gog_…) albo fragment tytułu.
+        gra: String,
+        /// windows | linux | osx (domyślnie linux, jeśli dostępny, inaczej windows).
+        #[arg(long)]
+        system: Option<String>,
+        /// Język (np. en-US, pl-PL).
+        #[arg(long, default_value = "en-US")]
+        jezyk: String,
+        /// Katalog bazowy (domyślnie ~/Games/OpenGalaxy).
+        #[arg(long)]
+        katalog: Option<std::path::PathBuf>,
+    },
+    /// Diagnostyka: GET z autoryzacją, wypisuje JSON.
+    Api { url: String },
     /// Biblioteka gier (galaxy-library + gamesdb).
     Biblioteka {
         /// Pokaż wszystkie wydania (również DLC i ukryte).
@@ -61,6 +82,13 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Polecenie::Ja => ja().await,
+        Polecenie::Systemy { gra } => systemy(&gra).await,
+        Polecenie::Zainstaluj { gra, system, jezyk, katalog } => zainstaluj(&gra, system, &jezyk, katalog).await,
+        Polecenie::Api { url } => {
+            let v: Value = Klient::z_dysku()?.get_json(&url).await?;
+            println!("{}", serde_json::to_string_pretty(&v)?);
+            Ok(())
+        }
         Polecenie::Biblioteka { wszystko, json } => lista(wszystko, json).await,
     }
 }
@@ -153,5 +181,131 @@ async fn lista(wszystko: bool, json: bool) -> Result<()> {
     for g in gry.iter().filter(|g| g.blad_opisu.is_some()).take(5) {
         eprintln!("  brak opisu {}: {}", g.klucz, g.blad_opisu.as_deref().unwrap_or(""));
     }
+    Ok(())
+}
+
+/// Id produktu z argumentu: liczba, klucz `gog_…` albo fragment tytułu z biblioteki.
+async fn id_gry(k: &Klient, gra: &str) -> Result<(String, String)> {
+    let g = gra.trim();
+    if let Some(id) = g.strip_prefix("gog_").or(Some(g)).filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())) {
+        return Ok((id.to_string(), id.to_string()));
+    }
+    let (gry, _) = biblioteka::biblioteka(k).await?;
+    let mut traf: Vec<_> = biblioteka::posiadane_gry(&gry)
+        .into_iter()
+        .filter(|x| x.wydanie.platform_id == "gog")
+        .filter(|x| x.opis.as_ref().is_some_and(|o| o.tytul.to_lowercase().contains(&g.to_lowercase())))
+        .collect();
+    traf.sort_by_key(|x| x.opis.as_ref().map(|o| o.tytul.len()).unwrap_or(usize::MAX));
+    match traf.as_slice() {
+        [] => anyhow::bail!("nie znaleziono gry GOG pasującej do „{g}” w bibliotece"),
+        [x, ..] => {
+            if traf.len() > 1 {
+                eprintln!(
+                    "Pasuje {} gier, wybieram najkrótszy tytuł (inne: {}).",
+                    traf.len(),
+                    traf[1..].iter().filter_map(|t| t.opis.as_ref().map(|o| o.tytul.as_str())).collect::<Vec<_>>().join(", ")
+                );
+            }
+            Ok((x.wydanie.external_id.clone(), x.opis.as_ref().map(|o| o.tytul.clone()).unwrap_or_default()))
+        }
+    }
+}
+
+fn mb(b: u64) -> String {
+    format!("{:.1} MB", b as f64 / 1_048_576.0)
+}
+
+async fn systemy(gra: &str) -> Result<()> {
+    use og_core::instalacja;
+    let k = Klient::z_dysku()?;
+    let (id, _) = id_gry(&k, gra).await?;
+    let d = instalacja::dostepnosc(&k, &id).await?;
+    println!("{} (id {id})", d.tytul);
+    for s in ["windows", "osx", "linux"] {
+        let b = &d.buildy[s];
+        let g2 = b.iter().filter(|x| x.generacja == 2).count();
+        match b.first() {
+            Some(n) => println!("  content-system {s:<8} buildów {} (gen. 2: {g2}), najnowszy {} gen. {} z {}", b.len(), n.wersja, n.generacja, n.data.get(..10).unwrap_or("")),
+            None => println!("  content-system {s:<8} brak"),
+        }
+    }
+    for i in &d.instalatory {
+        println!("  instalator {:<8} {:<3} {:<22} {}", i.system, i.jezyk, i.wersja, mb(i.rozmiar));
+    }
+    println!(
+        "Do zainstalowania przez OpenGalaxy: {:?}; domyślnie: {:?}",
+        d.systemy().iter().map(|s| s.cs()).collect::<Vec<_>>(),
+        d.domyslny().map(|s| s.cs())
+    );
+    Ok(())
+}
+
+async fn zainstaluj(gra: &str, system: Option<String>, jezyk: &str, katalog: Option<std::path::PathBuf>) -> Result<()> {
+    use og_core::instalacja::{self, Postep, System};
+    let k = Klient::z_dysku()?;
+    let (id, _) = id_gry(&k, gra).await?;
+    let d = instalacja::dostepnosc(&k, &id).await?;
+    let s = match system {
+        Some(s) => System::z_tekstu(&s)?,
+        None => d.domyslny().ok_or_else(|| anyhow::anyhow!("gra nie ma wersji, którą OpenGalaxy umie zainstalować"))?,
+    };
+    if !d.systemy().contains(&s) {
+        anyhow::bail!(
+            "{} nie ma wersji {} do zainstalowania; dostępne: {:?}",
+            d.tytul,
+            s.cs(),
+            d.systemy().iter().map(|x| x.cs()).collect::<Vec<_>>()
+        );
+    }
+    let baza = match katalog {
+        Some(k) => k,
+        None => instalacja::katalog_domyslny()?,
+    };
+    let postep = Postep::default();
+    let calosc = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let (p2, c2) = (postep.clone(), calosc.clone());
+    let raport = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let c = c2.load(std::sync::atomic::Ordering::Relaxed);
+            if c > 0 {
+                eprint!("\r  pobrano {} / {} ({:.0}%)   ", mb(p2.bajty()), mb(c), p2.bajty() as f64 * 100.0 / c as f64);
+            }
+        }
+    });
+    let plan = |p: &instalacja::Plan| {
+        calosc.store(p.do_pobrania, std::sync::atomic::Ordering::Relaxed);
+        println!(
+            "Instaluję {} {} ({}): {} plików, do pobrania {}, po instalacji {}\n  do {}",
+            p.tytul,
+            p.wersja,
+            s.cs(),
+            p.plikow,
+            mb(p.do_pobrania),
+            mb(p.rozmiar),
+            p.katalog.display()
+        );
+        if !p.pominiete_zaleznosci.is_empty() {
+            println!("  pomijam zależności: {}", p.pominiete_zaleznosci.join(", "));
+        }
+    };
+    let t0 = std::time::Instant::now();
+    let z = match s {
+        System::Linux => instalacja::instaluj_linux(&k, &id, jezyk, &baza, postep.clone(), plan).await,
+        _ => instalacja::instaluj_v2(&k, &id, s, jezyk, &baza, postep.clone(), plan).await,
+    };
+    raport.abort();
+    let z = z?;
+    eprintln!();
+    println!(
+        "Gotowe w {:.0} s: {} plików, {} ({}, {}, język {}).",
+        t0.elapsed().as_secs_f64(),
+        z.pliki,
+        mb(z.bajty),
+        z.system,
+        z.metoda,
+        z.jezyk
+    );
     Ok(())
 }

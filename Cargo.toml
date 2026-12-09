@@ -22,3 +22,6 @@ directories = "6"
 futures = "0.3"
 clap = { version = "4", features = ["derive"] }
 httpdate = "1"
+flate2 = "1"
+md5 = "0.7"
+zip = { version = "2", default-features = false, features = ["deflate"] }

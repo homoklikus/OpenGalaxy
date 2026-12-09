@@ -17,3 +17,6 @@ uuid.workspace = true
 directories.workspace = true
 futures.workspace = true
 httpdate.workspace = true
+flate2.workspace = true
+md5.workspace = true
+zip.workspace = true

@@ -1,0 +1,790 @@
+//! Pobieranie i instalacja gier.
+//!
+//! Dwie ścieżki, zależnie od systemu wybranego przez użytkownika:
+//! * **windows / osx** – content-system v2, jak GOG Galaxy: builds → manifest repozytorium (zlib JSON) →
+//!   manifesty depotów → `secure_link` → fragmenty z CDN (zlib, MD5),
+//! * **linux** – GOG nie publikuje buildów linuksowych w content-system (404); wersje linuksowe to instalatory
+//!   MojoSetup (`.sh` = skrypt + archiwum ZIP). Pobieramy instalator i rozpakowujemy ZIP bez uruchamiania skryptu.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use anyhow::{Context, Result, anyhow, bail};
+use futures::stream::{self, StreamExt, TryStreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{Klient, sciezki};
+
+const CONTENT_SYSTEM: &str = "https://content-system.gog.com";
+const API: &str = "https://api.gog.com";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum System {
+    Windows,
+    Osx,
+    Linux,
+}
+
+impl System {
+    /// Nazwa w content-system.
+    pub fn cs(self) -> &'static str {
+        match self {
+            System::Windows => "windows",
+            System::Osx => "osx",
+            System::Linux => "linux",
+        }
+    }
+    /// Nazwa w api.gog.com (instalatory).
+    pub fn api(self) -> &'static str {
+        match self {
+            System::Windows => "windows",
+            System::Osx => "mac",
+            System::Linux => "linux",
+        }
+    }
+    pub fn z_tekstu(s: &str) -> Result<Self> {
+        Ok(match s.to_lowercase().as_str() {
+            "windows" | "win" => System::Windows,
+            "osx" | "mac" | "macos" => System::Osx,
+            "linux" => System::Linux,
+            _ => bail!("nieznany system: {s} (windows, linux, osx)"),
+        })
+    }
+}
+
+// ---------------------------------------------------------------- dostępne systemy
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Build {
+    pub build_id: String,
+    pub wersja: String,
+    pub generacja: u8,
+    pub publiczny: bool,
+    pub data: String,
+    pub manifest_urls: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Instalator {
+    pub system: String,
+    pub jezyk: String,
+    pub wersja: String,
+    pub rozmiar: u64,
+    pub pliki: Vec<(String, u64)>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Dostepnosc {
+    pub tytul: String,
+    pub buildy: HashMap<String, Vec<Build>>,
+    pub instalatory: Vec<Instalator>,
+}
+
+impl Dostepnosc {
+    /// Systemy, które OpenGalaxy umie zainstalować.
+    pub fn systemy(&self) -> Vec<System> {
+        let mut v = Vec::new();
+        if self.instalatory.iter().any(|i| i.system == "linux") {
+            v.push(System::Linux);
+        }
+        for s in [System::Windows, System::Osx] {
+            if self.buildy.get(s.cs()).is_some_and(|b| b.iter().any(|b| b.generacja == 2)) {
+                v.push(s);
+            }
+        }
+        v
+    }
+
+    /// Domyślny wybór na Linuksie: wersja linuksowa, jeśli jest, inaczej Windows.
+    pub fn domyslny(&self) -> Option<System> {
+        let s = self.systemy();
+        [System::Linux, System::Windows, System::Osx].into_iter().find(|x| s.contains(x))
+    }
+}
+
+async fn buildy(k: &Klient, id: &str, s: System) -> Result<Vec<Build>> {
+    let url = format!("{CONTENT_SYSTEM}/products/{id}/os/{}/builds?generation=2", s.cs());
+    let v: Value = match k.get_json(&url).await {
+        Ok(v) => v,
+        Err(e) if format!("{e}").contains("404") => return Ok(vec![]),
+        Err(e) => return Err(e),
+    };
+    Ok(v["items"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|b| Build {
+                    build_id: b["build_id"].as_str().unwrap_or_default().into(),
+                    wersja: b["version_name"].as_str().unwrap_or_default().into(),
+                    generacja: b["generation"].as_u64().unwrap_or(0) as u8,
+                    publiczny: b["public"].as_bool().unwrap_or(false),
+                    data: b["date_published"].as_str().unwrap_or_default().into(),
+                    manifest_urls: b["urls"]
+                        .as_array()
+                        .map(|u| u.iter().filter_map(|x| x["url"].as_str().map(String::from)).collect())
+                        .or_else(|| b["link"].as_str().map(|l| vec![l.to_string()]))
+                        .unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// Co jest dostępne dla produktu na poszczególnych systemach.
+pub async fn dostepnosc(k: &Klient, id: &str) -> Result<Dostepnosc> {
+    let url_produktu = format!("{API}/products/{id}?expand=downloads");
+    let (w, o, l, p) = tokio::try_join!(
+        buildy(k, id, System::Windows),
+        buildy(k, id, System::Osx),
+        buildy(k, id, System::Linux),
+        k.get_json::<Value>(&url_produktu)
+    )?;
+    let instalatory = p["downloads"]["installers"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|i| Instalator {
+                    system: i["os"].as_str().unwrap_or_default().into(),
+                    jezyk: i["language"].as_str().unwrap_or_default().into(),
+                    wersja: i["version"].as_str().unwrap_or_default().into(),
+                    rozmiar: i["total_size"].as_u64().unwrap_or(0),
+                    pliki: i["files"]
+                        .as_array()
+                        .map(|f| {
+                            f.iter()
+                                .map(|x| (x["downlink"].as_str().unwrap_or_default().to_string(), x["size"].as_u64().unwrap_or(0)))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Dostepnosc {
+        tytul: p["title"].as_str().unwrap_or_default().into(),
+        buildy: HashMap::from([("windows".into(), w), ("osx".into(), o), ("linux".into(), l)]),
+        instalatory,
+    })
+}
+
+// ---------------------------------------------------------------- wspólne
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ZnacznikInstalacji {
+    pub product_id: String,
+    pub tytul: String,
+    pub system: String,
+    pub metoda: String,
+    pub wersja: String,
+    pub build_id: Option<String>,
+    pub jezyk: String,
+    pub pliki: u64,
+    pub bajty: u64,
+}
+
+pub const PLIK_ZNACZNIKA: &str = ".opengalaxy.json";
+
+/// Postęp – licznik pobranych bajtów (do raportowania z zewnątrz).
+#[derive(Clone, Default)]
+pub struct Postep(pub Arc<AtomicU64>);
+
+impl Postep {
+    pub fn bajty(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+    fn dodaj(&self, n: u64) {
+        self.0.fetch_add(n, Ordering::Relaxed);
+    }
+}
+
+fn zlib(dane: &[u8]) -> Result<Vec<u8>> {
+    let mut d = flate2::read::ZlibDecoder::new(dane);
+    let mut out = Vec::new();
+    d.read_to_end(&mut out).context("rozpakowanie zlib")?;
+    Ok(out)
+}
+
+fn hex_md5(dane: &[u8]) -> String {
+    format!("{:x}", md5::compute(dane))
+}
+
+/// Ścieżka z manifestu (separator `\`) → bezpieczna ścieżka względna.
+fn sciezka_wzgledna(p: &str) -> Result<PathBuf> {
+    let mut out = PathBuf::new();
+    for c in p.split(['\\', '/']) {
+        match c {
+            "" | "." => {}
+            ".." => bail!("niebezpieczna ścieżka w manifeście: {p}"),
+            c => out.push(c),
+        }
+    }
+    if out.as_os_str().is_empty() {
+        bail!("pusta ścieżka w manifeście");
+    }
+    Ok(out)
+}
+
+async fn pobierz_bajty(k: &Klient, url: &str) -> Result<Vec<u8>> {
+    let r = k.http().get(url).send().await.with_context(|| format!("GET {url}"))?;
+    let s = r.status();
+    if !s.is_success() {
+        bail!("GET {url}: HTTP {s}");
+    }
+    Ok(r.bytes().await?.to_vec())
+}
+
+async fn pobierz_zlib_json(k: &Klient, urls: &[String]) -> Result<Value> {
+    let mut ostatni = anyhow!("brak adresów");
+    for u in urls {
+        match pobierz_bajty(k, u).await {
+            Ok(b) => {
+                let d = zlib(&b).or_else(|_| Ok::<_, anyhow::Error>(b.clone()))?;
+                return serde_json::from_slice(&d).context("manifest nie jest JSON-em");
+            }
+            Err(e) => ostatni = e,
+        }
+    }
+    Err(ostatni)
+}
+
+fn meta_url(baza: &str, hash: &str) -> String {
+    format!("{baza}/content-system/v2/meta/{}/{}/{hash}", &hash[0..2], &hash[2..4])
+}
+
+// ---------------------------------------------------------------- content-system v2 (windows, osx)
+
+#[derive(Deserialize, Clone)]
+struct Fragment {
+    md5: String,
+    size: u64,
+    #[serde(rename = "compressedMd5")]
+    compressed_md5: String,
+    #[serde(rename = "compressedSize")]
+    #[allow(dead_code)]
+    compressed_size: u64,
+}
+
+#[derive(Deserialize, Clone)]
+struct Pozycja {
+    #[serde(rename = "type")]
+    typ: String,
+    path: String,
+    #[serde(default)]
+    chunks: Vec<Fragment>,
+    #[serde(default)]
+    flags: Vec<String>,
+    #[serde(default)]
+    target: Option<String>,
+}
+
+struct Cdn {
+    url_format: String,
+    parametry: HashMap<String, String>,
+}
+
+/// Skąd brać fragmenty: magazyn gry (podpisane adresy z secure_link) albo publiczny magazyn zależności.
+enum Zrodlo {
+    Gra(Arc<Vec<Cdn>>),
+    Zaleznosci(Vec<String>),
+}
+
+impl Zrodlo {
+    fn adresy(&self, rel: &str) -> Vec<String> {
+        match self {
+            Zrodlo::Gra(c) => c.iter().map(|c| c.url(rel)).collect(),
+            Zrodlo::Zaleznosci(bazy) => bazy.iter().map(|b| format!("{b}/content-system/v2/dependencies/store/{rel}")).collect(),
+        }
+    }
+}
+
+impl Cdn {
+    /// Adres fragmentu `aa/bb/md5` według `url_format` (fastly: ścieżka na końcu; gcore: w parametrze `path`).
+    fn url(&self, rel: &str) -> String {
+        let mut p = self.parametry.clone();
+        let path = p.get("path").cloned().unwrap_or_default();
+        p.insert("path".into(), format!("{}/{rel}", path.trim_end_matches('/')));
+        let mut u = self.url_format.clone();
+        for (k, v) in &p {
+            u = u.replace(&format!("{{{k}}}"), v);
+        }
+        u
+    }
+}
+
+async fn secure_link(k: &Klient, product_id: &str) -> Result<Vec<Cdn>> {
+    let v: Value = k
+        .get_json(&format!("{CONTENT_SYSTEM}/products/{product_id}/secure_link?_version=2&generation=2&path=/"))
+        .await?;
+    let mut cdn: Vec<(i64, Cdn)> = v["urls"]
+        .as_array()
+        .context("secure_link bez urls")?
+        .iter()
+        .map(|u| {
+            let prio = u["priority"].as_str().and_then(|s| s.parse().ok()).or(u["priority"].as_i64()).unwrap_or(0);
+            let parametry = u["parameters"]
+                .as_object()
+                .map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map(String::from).unwrap_or(v.to_string()))).collect())
+                .unwrap_or_default();
+            (prio, Cdn { url_format: u["url_format"].as_str().unwrap_or_default().into(), parametry })
+        })
+        .collect();
+    cdn.sort_by(|a, b| b.0.cmp(&a.0));
+    Ok(cdn.into_iter().map(|x| x.1).collect())
+}
+
+async fn pobierz_plik_v2(k: &Klient, zrodlo: &Zrodlo, poz: &Pozycja, cel: &Path, postep: &Postep) -> Result<u64> {
+    if let Some(r) = cel.parent() {
+        tokio::fs::create_dir_all(r).await?;
+    }
+    // przyrostek do pełnej nazwy (with_extension sklejałby goggame-X.info i goggame-X.hashdb w jeden plik)
+    let mut nazwa_tmp = cel.file_name().context("ścieżka bez nazwy pliku")?.to_os_string();
+    nazwa_tmp.push(".og-part");
+    let tmp = cel.with_file_name(nazwa_tmp);
+    let wynik = zapisz_fragmenty(k, zrodlo, poz, &tmp, postep).await;
+    if wynik.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    let razem = wynik?;
+    if poz.flags.iter().any(|x| x == "executable") {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))?;
+    }
+    fs::rename(&tmp, cel).with_context(|| format!("zmiana nazwy {} → {}", tmp.display(), cel.display()))?;
+    Ok(razem)
+}
+
+async fn zapisz_fragmenty(k: &Klient, zrodlo: &Zrodlo, poz: &Pozycja, tmp: &Path, postep: &Postep) -> Result<u64> {
+    let mut f = fs::File::create(tmp).with_context(|| format!("tworzenie {}", tmp.display()))?;
+    let mut razem = 0;
+    for fr in &poz.chunks {
+        let rel = format!("{}/{}/{}", &fr.compressed_md5[0..2], &fr.compressed_md5[2..4], fr.compressed_md5);
+        let mut dane = None;
+        let mut blad = anyhow!("brak CDN");
+        for adres in zrodlo.adresy(&rel) {
+            for _ in 0..3 {
+                match pobierz_bajty(k, &adres).await {
+                    Ok(b) if hex_md5(&b) == fr.compressed_md5 => {
+                        dane = Some(b);
+                        break;
+                    }
+                    Ok(_) => blad = anyhow!("niezgodne MD5 skompresowanego fragmentu {}", fr.compressed_md5),
+                    Err(e) => blad = e,
+                }
+            }
+            if dane.is_some() {
+                break;
+            }
+        }
+        let b = dane.ok_or(blad)?;
+        postep.dodaj(b.len() as u64);
+        let d = zlib(&b)?;
+        if d.len() as u64 != fr.size || hex_md5(&d) != fr.md5 {
+            bail!("fragment {} pliku {} nie zgadza się po rozpakowaniu", fr.md5, poz.path);
+        }
+        f.write_all(&d)?;
+        razem += d.len() as u64;
+    }
+    f.sync_all()?;
+    Ok(razem)
+}
+
+/// Docelowa ścieżka pozycji depotu. Pliki z flagą `support` (`app\…`, `save\…`) GOG Galaxy przenosi
+/// skryptem instalacyjnym do katalogu gry; `save\…` tylko gdy pliku jeszcze nie ma (nie nadpisujemy zapisów).
+/// Zwraca None, gdy pliku nie należy zapisywać.
+fn cel_pozycji(katalog: &Path, p: &Pozycja) -> Result<Option<PathBuf>> {
+    let rel = sciezka_wzgledna(&p.path)?;
+    if !p.flags.iter().any(|f| f == "support") {
+        return Ok(Some(katalog.join(rel)));
+    }
+    let mut cz = rel.components();
+    let pierwszy = cz.next().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).unwrap_or_default();
+    let reszta: PathBuf = cz.collect();
+    match pierwszy.as_str() {
+        "app" if !reszta.as_os_str().is_empty() => Ok(Some(katalog.join(reszta))),
+        "save" if !reszta.as_os_str().is_empty() => {
+            let c = katalog.join(reszta);
+            Ok(if c.exists() { None } else { Some(c) })
+        }
+        _ => Ok(Some(katalog.join("__support").join(rel))),
+    }
+}
+
+/// Zależności wewnętrzne buildu (np. DOSBox) – instalowane do katalogu gry, jak w GOG Galaxy.
+/// Zależności zewnętrzne (DirectX, VC++ i inne redisty Windows) pomijamy.
+async fn pozycje_zaleznosci(k: &Klient, nazwy: &[String], baza_cdn: &[String]) -> Result<(Vec<Pozycja>, Vec<String>)> {
+    if nazwy.is_empty() {
+        return Ok((vec![], vec![]));
+    }
+    let repo: Value = k.get_json(&format!("{CONTENT_SYSTEM}/dependencies/repository?generation=2")).await?;
+    // Bez _version=2: {"repository_manifest": url}; z _version=2: repository_manifest_urls[{url_format, parameters}]
+    let mut urls: Vec<String> = repo["repository_manifest"].as_str().map(String::from).into_iter().collect();
+    for u in repo["repository_manifest_urls"].as_array().into_iter().flatten() {
+        if let Some(s) = u["url"].as_str() {
+            urls.push(s.into());
+        } else if let Some(f) = u["url_format"].as_str() {
+            let mut s = f.to_string();
+            for (k, v) in u["parameters"].as_object().into_iter().flatten() {
+                s = s.replace(&format!("{{{k}}}"), v.as_str().unwrap_or_default());
+            }
+            urls.push(s);
+        }
+    }
+    let lista = pobierz_zlib_json(k, &urls).await.context("manifest repozytorium zależności")?;
+    let mut pozycje = Vec::new();
+    let mut pominiete = Vec::new();
+    for n in nazwy {
+        let Some(d) = lista["depots"].as_array().into_iter().flatten().find(|d| d["dependencyId"].as_str() == Some(n)) else {
+            pominiete.push(format!("{n} (brak w repozytorium)"));
+            continue;
+        };
+        if !d["internal"].as_bool().unwrap_or(false) {
+            pominiete.push(format!("{n} (redist Windows)"));
+            continue;
+        }
+        let m = d["manifest"].as_str().context("zależność bez manifestu")?;
+        let adresy: Vec<String> = baza_cdn
+            .iter()
+            .map(|b| format!("{b}/content-system/v2/dependencies/meta/{}/{}/{m}", &m[0..2], &m[2..4]))
+            .collect();
+        let v = pobierz_zlib_json(k, &adresy).await.with_context(|| format!("manifest zależności {n}"))?;
+        let items: Vec<Pozycja> = serde_json::from_value(v["depot"]["items"].clone())?;
+        pozycje.extend(items);
+    }
+    Ok((pozycje, pominiete))
+}
+
+pub struct Plan {
+    pub tytul: String,
+    pub katalog: PathBuf,
+    pub wersja: String,
+    pub do_pobrania: u64,
+    pub rozmiar: u64,
+    pub plikow: usize,
+    /// Zależności, których nie instalujemy (redisty Windows) – do poinformowania użytkownika.
+    pub pominiete_zaleznosci: Vec<String>,
+}
+
+/// Instalacja z content-system v2.
+pub async fn instaluj_v2(
+    k: &Klient,
+    product_id: &str,
+    s: System,
+    jezyk: &str,
+    katalog_bazowy: &Path,
+    postep: Postep,
+    mut gotowy_plan: impl FnMut(&Plan),
+) -> Result<ZnacznikInstalacji> {
+    let bs = buildy(k, product_id, s).await?;
+    let b = bs
+        .iter()
+        .find(|b| b.generacja == 2 && b.publiczny)
+        .with_context(|| format!("brak publicznego buildu generacji 2 dla {}", s.cs()))?;
+    let repo = pobierz_zlib_json(k, &b.manifest_urls).await.context("manifest repozytorium")?;
+    let katalog_gry = repo["installDirectory"].as_str().unwrap_or(product_id).to_string();
+    let katalog = katalog_bazowy.join(sciezka_wzgledna(&katalog_gry)?);
+    let baza_cdn: Vec<String> = b
+        .manifest_urls
+        .iter()
+        .filter_map(|u| u.find("/content-system/").map(|i| u[..i].to_string()))
+        .collect();
+
+    // depoty produktu bazowego w wybranym języku lub językowo neutralne
+    let baza_id = repo["baseProductId"].as_str().unwrap_or(product_id).to_string();
+    let depoty: Vec<&Value> = repo["depots"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|d| d["productId"].as_str() == Some(&baza_id))
+                .filter(|d| {
+                    d["languages"]
+                        .as_array()
+                        .is_some_and(|l| l.iter().any(|x| x.as_str() == Some("*") || x.as_str() == Some(jezyk)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if depoty.is_empty() {
+        let jezyki: Vec<String> = repo["depots"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|d| d["languages"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)))
+            .collect();
+        bail!("brak depotów dla języka {jezyk}; dostępne: {jezyki:?}");
+    }
+
+    let mut pozycje: Vec<Pozycja> = Vec::new();
+    for d in &depoty {
+        let m = d["manifest"].as_str().context("depot bez manifestu")?;
+        let urls: Vec<String> = baza_cdn.iter().map(|bz| meta_url(bz, m)).collect();
+        let v = pobierz_zlib_json(k, &urls).await.with_context(|| format!("manifest depotu {m}"))?;
+        let items: Vec<Pozycja> = serde_json::from_value(v["depot"]["items"].clone()).context("pozycje depotu")?;
+        pozycje.extend(items);
+    }
+    // Ten sam plik może być w kilku depotach (np. neutralnym i językowym) – ostatni wygrywa, jak w Galaxy.
+    let mut wg_sciezki: HashMap<String, usize> = HashMap::new();
+    let mut pliki: Vec<Pozycja> = Vec::new();
+    for p in pozycje.iter().filter(|p| p.typ == "DepotFile") {
+        let klucz = p.path.replace('\\', "/").to_lowercase();
+        match wg_sciezki.get(&klucz) {
+            Some(&i) => pliki[i] = p.clone(),
+            None => {
+                wg_sciezki.insert(klucz, pliki.len());
+                pliki.push(p.clone());
+            }
+        }
+    }
+    let nazwy_zal: Vec<String> = repo["dependencies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str().map(String::from))
+        .collect();
+    let (zal, pominiete) = pozycje_zaleznosci(k, &nazwy_zal, &baza_cdn).await?;
+    let zal: Vec<Pozycja> = zal.into_iter().filter(|p| p.typ == "DepotFile").collect();
+    let wszystkie = || pliki.iter().chain(zal.iter());
+    let plan = Plan {
+        tytul: repo["products"][0]["name"].as_str().unwrap_or(&katalog_gry).into(),
+        katalog: katalog.clone(),
+        wersja: b.wersja.clone(),
+        do_pobrania: wszystkie().flat_map(|p| &p.chunks).map(|c| c.compressed_size).sum(),
+        rozmiar: wszystkie().flat_map(|p| &p.chunks).map(|c| c.size).sum(),
+        plikow: pliki.len() + zal.len(),
+        pominiete_zaleznosci: pominiete,
+    };
+    gotowy_plan(&plan);
+
+    fs::create_dir_all(&katalog)?;
+    for p in pozycje.iter().filter(|p| p.typ == "DepotDirectory") {
+        fs::create_dir_all(katalog.join(sciezka_wzgledna(&p.path)?))?;
+    }
+    let z_gry = Zrodlo::Gra(Arc::new(secure_link(k, &baza_id).await.context("secure_link")?));
+    let z_zal = Zrodlo::Zaleznosci(baza_cdn.clone());
+    let zadania: Vec<(&Pozycja, &Zrodlo)> =
+        pliki.iter().map(|p| (p, &z_gry)).chain(zal.iter().map(|p| (p, &z_zal))).collect();
+    let bajty: u64 = stream::iter(zadania.into_iter().map(|(p, zr)| {
+        let postep = postep.clone();
+        let katalog = katalog.clone();
+        async move {
+            match cel_pozycji(&katalog, p)? {
+                Some(cel) => pobierz_plik_v2(k, zr, p, &cel, &postep).await.with_context(|| format!("plik {}", p.path)),
+                None => Ok(0),
+            }
+        }
+    }))
+    .buffer_unordered(8)
+    .try_fold(0u64, |a, b| async move { Ok(a + b) })
+    .await?;
+    for p in pozycje.iter().filter(|p| p.typ == "DepotLink") {
+        if let Some(t) = &p.target {
+            let l = katalog.join(sciezka_wzgledna(&p.path)?);
+            let _ = fs::remove_file(&l);
+            std::os::unix::fs::symlink(t.replace('\\', "/"), &l)?;
+        }
+    }
+    let z = ZnacznikInstalacji {
+        product_id: product_id.into(),
+        tytul: plan.tytul,
+        system: s.cs().into(),
+        metoda: "content-system v2".into(),
+        wersja: b.wersja.clone(),
+        build_id: Some(b.build_id.clone()),
+        jezyk: jezyk.into(),
+        pliki: (pliki.len() + zal.len()) as u64,
+        bajty,
+    };
+    fs::write(katalog.join(PLIK_ZNACZNIKA), serde_json::to_vec_pretty(&z)?)?;
+    Ok(z)
+}
+
+// ---------------------------------------------------------------- instalator MojoSetup (linux)
+
+async fn pobierz_do_pliku(k: &Klient, url: &str, cel: &Path, postep: &Postep) -> Result<()> {
+    let t = k.tokeny().await?;
+    let mut r = k.http().get(url).bearer_auth(&t.access_token).send().await?;
+    let s = r.status();
+    if !s.is_success() {
+        bail!("GET {url}: HTTP {s}");
+    }
+    if let Some(d) = cel.parent() {
+        fs::create_dir_all(d)?;
+    }
+    let mut f = fs::File::create(cel)?;
+    while let Some(ch) = r.chunk().await? {
+        f.write_all(&ch)?;
+        postep.dodaj(ch.len() as u64);
+    }
+    f.sync_all()?;
+    Ok(())
+}
+
+fn md5_pliku(p: &Path) -> Result<String> {
+    let mut f = fs::File::open(p)?;
+    let mut c = md5::Context::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        c.consume(&buf[..n]);
+    }
+    Ok(format!("{:x}", c.compute()))
+}
+
+/// Instalacja wersji linuksowej z instalatora MojoSetup (bez uruchamiania skryptu).
+pub async fn instaluj_linux(
+    k: &Klient,
+    product_id: &str,
+    jezyk: &str,
+    katalog_bazowy: &Path,
+    postep: Postep,
+    mut gotowy_plan: impl FnMut(&Plan),
+) -> Result<ZnacznikInstalacji> {
+    let d = dostepnosc(k, product_id).await?;
+    let jez = jezyk.split('-').next().unwrap_or("en");
+    let inst = d
+        .instalatory
+        .iter()
+        .filter(|i| i.system == "linux")
+        .find(|i| i.jezyk == jez)
+        .or_else(|| d.instalatory.iter().find(|i| i.system == "linux" && i.jezyk == "en"))
+        .or_else(|| d.instalatory.iter().find(|i| i.system == "linux"))
+        .context("brak instalatora linuksowego dla tej gry")?
+        .clone();
+    let nazwa_kat: String = d.tytul.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+    let katalog = katalog_bazowy.join(nazwa_kat.trim());
+    gotowy_plan(&Plan {
+        tytul: d.tytul.clone(),
+        katalog: katalog.clone(),
+        wersja: inst.wersja.clone(),
+        do_pobrania: inst.rozmiar,
+        rozmiar: inst.rozmiar,
+        plikow: inst.pliki.len(),
+        pominiete_zaleznosci: vec![],
+    });
+    let pamiec = sciezki::pamiec_podreczna()?.join("instalatory");
+    let mut sciezki_inst = Vec::new();
+    for (downlink, _) in &inst.pliki {
+        let dl: Value = k.get_json(downlink).await.context("downlink")?;
+        let url = dl["downlink"].as_str().context("downlink bez adresu")?;
+        let nazwa = url::Url::parse(url)?
+            .path_segments()
+            .and_then(|mut s| s.next_back().map(String::from))
+            .unwrap_or_else(|| format!("{product_id}.sh"));
+        let cel = pamiec.join(&nazwa);
+        pobierz_do_pliku(k, url, &cel, &postep).await?;
+        if let Some(chk) = dl["checksum"].as_str().filter(|s| !s.is_empty()) {
+            let xml = String::from_utf8_lossy(&pobierz_bajty(k, chk).await.unwrap_or_default()).to_string();
+            if let Some(m) = xml.split("md5=\"").nth(1).and_then(|s| s.split('"').next()) {
+                let mm = md5_pliku(&cel)?;
+                if mm != m {
+                    bail!("MD5 instalatora {nazwa} niezgodne ({mm} ≠ {m})");
+                }
+            }
+        }
+        sciezki_inst.push(cel);
+    }
+    // MojoSetup: archiwum ZIP doklejone do skryptu; dane gry w data/noarch/
+    let (pliki, bajty) = tokio::task::spawn_blocking({
+        let katalog = katalog.clone();
+        move || -> Result<(u64, u64)> {
+            let f = fs::File::open(&sciezki_inst[0])?;
+            let mut z = zip::ZipArchive::new(f).context("instalator nie zawiera archiwum ZIP")?;
+            let (mut n, mut b) = (0u64, 0u64);
+            for i in 0..z.len() {
+                let mut e = z.by_index(i)?;
+                let Some(nazwa) = e.enclosed_name() else { continue };
+                let Ok(rel) = nazwa.strip_prefix("data/noarch") else { continue };
+                if rel.as_os_str().is_empty() {
+                    continue;
+                }
+                let cel = katalog.join(rel);
+                if e.is_dir() {
+                    fs::create_dir_all(&cel)?;
+                    continue;
+                }
+                if let Some(r) = cel.parent() {
+                    fs::create_dir_all(r)?;
+                }
+                if e.is_symlink() {
+                    let mut t = String::new();
+                    e.read_to_string(&mut t)?;
+                    let _ = fs::remove_file(&cel);
+                    std::os::unix::fs::symlink(t, &cel)?;
+                    continue;
+                }
+                let mut o = fs::File::create(&cel)?;
+                b += std::io::copy(&mut e, &mut o)?;
+                if let Some(m) = e.unix_mode() {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(&cel, fs::Permissions::from_mode(m & 0o7777))?;
+                }
+                n += 1;
+            }
+            Ok((n, b))
+        }
+    })
+    .await??;
+    let z = ZnacznikInstalacji {
+        product_id: product_id.into(),
+        tytul: d.tytul,
+        system: "linux".into(),
+        metoda: "instalator MojoSetup".into(),
+        wersja: inst.wersja,
+        build_id: None,
+        jezyk: inst.jezyk,
+        pliki,
+        bajty,
+    };
+    fs::write(katalog.join(PLIK_ZNACZNIKA), serde_json::to_vec_pretty(&z)?)?;
+    Ok(z)
+}
+
+/// Domyślny katalog gier OpenGalaxy: `~/Games/OpenGalaxy`.
+pub fn katalog_domyslny() -> Result<PathBuf> {
+    let dom = directories::BaseDirs::new().context("brak katalogu domowego")?.home_dir().to_path_buf();
+    Ok(dom.join("Games").join("OpenGalaxy"))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn cdn_fastly_i_gcore() {
+        let f = Cdn {
+            url_format: "{base_url}/token=nva={expires_at}~dirs={dirs}~token={token}{path}".into(),
+            parametry: HashMap::from([
+                ("base_url".into(), "https://f".into()),
+                ("expires_at".into(), "1".into()),
+                ("dirs".into(), "4".into()),
+                ("token".into(), "T".into()),
+                ("path".into(), "/content-system/v2/store/9".into()),
+            ]),
+        };
+        assert_eq!(f.url("aa/bb/x"), "https://f/token=nva=1~dirs=4~token=T/content-system/v2/store/9/aa/bb/x");
+        let g = Cdn {
+            url_format: "{base_url}/{path}?wsSecret={token}&wsTime={time}&prefix={prefix}".into(),
+            parametry: HashMap::from([
+                ("base_url".into(), "https://g".into()),
+                ("path".into(), "content-system/v2/store/9".into()),
+                ("token".into(), "S".into()),
+                ("time".into(), "t".into()),
+                ("prefix".into(), "/content-system/v2/store/9/".into()),
+            ]),
+        };
+        assert_eq!(g.url("aa/bb/x"), "https://g/content-system/v2/store/9/aa/bb/x?wsSecret=S&wsTime=t&prefix=/content-system/v2/store/9/");
+    }
+
+    #[test]
+    fn sciezki_z_manifestu() {
+        assert_eq!(sciezka_wzgledna("DOSBOX\\dosbox.exe").unwrap(), PathBuf::from("DOSBOX/dosbox.exe"));
+        assert!(sciezka_wzgledna("..\\etc\\passwd").is_err());
+    }
+}

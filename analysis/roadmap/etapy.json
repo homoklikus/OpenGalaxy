@@ -54,10 +54,10 @@
   "tor": "Rozbiór GOG Galaxy",
   "nazwa": "Pobieranie i instalacja",
   "zakres": "content-system, depoty, łatki xdelta",
-  "postep": 0,
-  "stan": "do zrobienia",
+  "postep": 60,
+  "stan": "w toku",
   "bramka": "Nagrana instalacja i aktualizacja małej gry",
-  "gdzie": "Nie zaczęte"
+  "gdzie": "Nagrana instalacja Eye of the Beholder: builds, manifesty zlib, secure_link, fragmenty z CDN, zależności (DOSBox), stan zadań i goggame-*.info; brak jeszcze nagrania aktualizacji (łatki xdelta) i weryfikacji"
  },
  {
   "etap": "R6",
