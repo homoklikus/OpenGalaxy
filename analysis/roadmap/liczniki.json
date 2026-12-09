@@ -1,0 +1,4 @@
+[
+  {"miara": "punkty_api", "nazwa": "Poznane punkty API", "wartosc": 39, "opis": "Różne zapytania HTTP z nagrania startu klienta (analysis/api/KATALOG_API.md)"},
+  {"miara": "polecenia_mostu", "nazwa": "Polecenia mostu w katalogu", "wartosc": 129, "opis": "71 od rdzenia do interfejsu i 58 w drugą stronę (analysis/most/KATALOG.md)"}
+]

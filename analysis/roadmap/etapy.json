@@ -1,0 +1,152 @@
+[
+ {
+  "etap": "R0",
+  "tor": "Rozbiór GOG Galaxy",
+  "nazwa": "Laboratorium",
+  "zakres": "Wine, MCP, DevTools, Frida",
+  "postep": 100,
+  "stan": "zrobione",
+  "bramka": "Klient działa pod Wine i jest zalogowany; most i ruch TLS nagrywane automatycznie od startu",
+  "gdzie": "Serwer opengalaxy-test, OpenGL w Qt, podsłuch mostu przez DevTools, obserwator Frida podpina się do procesów GOG w 1–2 s; telemetria GOG zablokowana w procesach klienta"
+ },
+ {
+  "etap": "R1",
+  "tor": "Rozbiór GOG Galaxy",
+  "nazwa": "Most interfejs ↔ rdzeń",
+  "zakres": "QWebChannel, polecenia legacy",
+  "postep": 50,
+  "stan": "w toku",
+  "bramka": "Każde ze 129 poleceń ma opisane argumenty potwierdzone nagraniem",
+  "gdzie": "Katalog 71 + 58 poleceń i obiekty http/legacy/application; argumenty znane dla kilku (GamesPiecesData, ActivityFeed)"
+ },
+ {
+  "etap": "R2",
+  "tor": "Rozbiór GOG Galaxy",
+  "nazwa": "API HTTP GOG",
+  "zakres": "ruch natywny w jawnym tekście",
+  "postep": 60,
+  "stan": "w toku",
+  "bramka": "Każdy punkt API z przykładem żądania i odpowiedzi, autoryzacją i stronicowaniem",
+  "gdzie": "39 punktów API z nagrania startu, 284 pary żądanie–odpowiedź złożone z pełnymi treściami; brak jeszcze logowania kodem (authorization_code) i stronicowania"
+ },
+ {
+  "etap": "R3",
+  "tor": "Rozbiór GOG Galaxy",
+  "nazwa": "Model danych",
+  "zakres": "game pieces, klucze gier, bazy sqlite",
+  "postep": 45,
+  "stan": "w toku",
+  "bramka": "Opisany schemat GamesPiecesData i baz storage; bibliotekę da się odtworzyć z API",
+  "gdzie": "Algorytm biblioteki poznany: galaxy-library (180 wydań) + gamesdb (typ gra/DLC) = 103 gry; ponad 25 typów kawałków danych gry; baz sqlite jeszcze nie otwierano"
+ },
+ {
+  "etap": "R4",
+  "tor": "Rozbiór GOG Galaxy",
+  "nazwa": "Protokoły binarne",
+  "zakres": "pusher, klient ↔ usługa, SDK",
+  "postep": 15,
+  "stan": "w toku",
+  "bramka": "Dekoder ramek pushera i IPC klient ↔ usługa; protokół SDK zgodny z grami",
+  "gdzie": "Nazwy typów wiadomości z tablic enumów; protobuf-lite bez schematów (ściana, plan: nagrania + Ghidra, zapas: comet)"
+ },
+ {
+  "etap": "R5",
+  "tor": "Rozbiór GOG Galaxy",
+  "nazwa": "Pobieranie i instalacja",
+  "zakres": "content-system, depoty, łatki xdelta",
+  "postep": 0,
+  "stan": "do zrobienia",
+  "bramka": "Nagrana instalacja i aktualizacja małej gry",
+  "gdzie": "Nie zaczęte"
+ },
+ {
+  "etap": "R6",
+  "tor": "Rozbiór GOG Galaxy",
+  "nazwa": "Granie",
+  "zakres": "start gry, czas gry, chmura, osiągnięcia",
+  "postep": 5,
+  "stan": "do zrobienia",
+  "bramka": "Nagrane uruchomienie gry z SDK: osiągnięcia, czas gry, zapisy w chmurze",
+  "gdzie": "Znane punkty gameplay i cloudstorage z nagrania startu"
+ },
+ {
+  "etap": "R7",
+  "tor": "Rozbiór GOG Galaxy",
+  "nazwa": "Integracje platform",
+  "zakres": "wtyczki Python: Steam, Epic, Xbox",
+  "postep": 5,
+  "stan": "do zrobienia",
+  "bramka": "Opisany protokół wtyczek i działająca jedna integracja",
+  "gdzie": "Steam połączony na koncie; wtyczki Epic i Xbox leżą w instalacji"
+ },
+ {
+  "etap": "I0",
+  "tor": "Implementacja OpenGalaxy",
+  "nazwa": "Fundament",
+  "zakres": "stos, repozytorium, architektura",
+  "postep": 0,
+  "stan": "do zrobienia",
+  "bramka": "Repozytorium, wybrany stos i szkielet aplikacji, który się buduje",
+  "gdzie": "Nie zaczęte"
+ },
+ {
+  "etap": "I1",
+  "tor": "Implementacja OpenGalaxy",
+  "nazwa": "Konto",
+  "zakres": "logowanie OAuth, odświeżanie tokenu",
+  "postep": 0,
+  "stan": "do zrobienia",
+  "bramka": "Logowanie i odświeżanie tokenu bez oficjalnego klienta",
+  "gdzie": "Przepływ OAuth poznany (auth.gog.com, login.gog.com)"
+ },
+ {
+  "etap": "I2",
+  "tor": "Implementacja OpenGalaxy",
+  "nazwa": "Biblioteka",
+  "zakres": "gry GOG i innych platform",
+  "postep": 0,
+  "stan": "do zrobienia",
+  "bramka": "Ta sama lista 103 gier co w oficjalnym kliencie, z okładkami i czasem gry",
+  "gdzie": "Nie zaczęte"
+ },
+ {
+  "etap": "I3",
+  "tor": "Implementacja OpenGalaxy",
+  "nazwa": "Pobieranie i instalacja",
+  "zakres": "instalacja, aktualizacja, weryfikacja",
+  "postep": 0,
+  "stan": "do zrobienia",
+  "bramka": "Instalacja i aktualizacja gry z GOG natywnie na Linuksie",
+  "gdzie": "Nie zaczęte"
+ },
+ {
+  "etap": "I4",
+  "tor": "Implementacja OpenGalaxy",
+  "nazwa": "Granie",
+  "zakres": "start gry, czas gry, chmura, SDK",
+  "postep": 0,
+  "stan": "do zrobienia",
+  "bramka": "Gra startuje, czas gry i zapisy w chmurze się synchronizują, osiągnięcia działają",
+  "gdzie": "Nie zaczęte"
+ },
+ {
+  "etap": "I5",
+  "tor": "Implementacja OpenGalaxy",
+  "nazwa": "Społeczność",
+  "zakres": "znajomi, czat, obecność, powiadomienia",
+  "postep": 0,
+  "stan": "do zrobienia",
+  "bramka": "Lista znajomych, status online i powiadomienia na żywo",
+  "gdzie": "Nie zaczęte"
+ },
+ {
+  "etap": "I6",
+  "tor": "Implementacja OpenGalaxy",
+  "nazwa": "Interfejs",
+  "zakres": "natywny interfejs użytkownika",
+  "postep": 0,
+  "stan": "do zrobienia",
+  "bramka": "Codzienne używanie bez oficjalnego klienta",
+  "gdzie": "Nie zaczęte"
+ }
+]

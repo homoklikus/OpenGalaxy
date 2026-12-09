@@ -1,0 +1,61 @@
+# Specyfikacja rdzenia (z nagrań GOG Galaxy 2.1.13.83)
+
+Źródło: `probki/` (złożone przez `analysis/tools/frida_http.py` z nagrań Fridy, NIE commitować – dane konta).
+Wszystkie zapytania natywne: HTTP/1.1, `Accept-Encoding: gzip, deflate`, ETag/`If-None-Match` (większość odpowiedzi 304 przy
+drugim starcie – klient trzyma cache w `ProgramData/GOG.com/Galaxy/storage/etags.db`).
+
+## Wspólne nagłówki klienta
+| Nagłówek | Wartość |
+|---|---|
+| `Authorization` | `Bearer <access_token>` |
+| `User-Agent` | `GOGGalaxyClient/2.1.13.83 (GOG Galaxy) <commit> (win10 64-bit, x86_64 architecture (0x8664))` |
+| `X-Instance` | `clientInstanceId` z `ProgramData/GOG.com/Galaxy/config.json` (UUID instalacji) |
+| `X-Visit` | UUID sesji klienta |
+| `X-Schedule-Time`, `X-Send-Time` | data RFC 1123 zaplanowania / wysłania |
+| `If-None-Match` | ETag z cache |
+| `Accept-Language` | `en-US,*` |
+
+## 1. Konto
+- **Odświeżenie tokenu**: `GET https://auth.gog.com/token?client_id=46899977096215655&client_secret=<sekret klienta Galaxy>&grant_type=refresh_token&refresh_token=<rt>`
+  → `{access_token, expires_in, token_type, scope, session_id, refresh_token, user_id, id_token}`.
+  To samo robi GalaxyCommunication.exe niezależnie. Refresh token klient trzyma w rejestrze `HKCU\Software\GOG.com\Galaxy\refreshToken`.
+- Logowanie: okno `login.html` → iframe `https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri=https://embed.gog.com/on_login_success?origin=client&response_type=code&layout=galaxy` (Cloudflare Turnstile) → `code` → wymiana na tokeny (grant_type=authorization_code – do nagrania).
+- **Profil**: `GET https://users.gog.com/users/{uid}` → `{id, username, created_date, avatar{small…sdk_img_184, menu_*}, is_employee, tags, email, roles, status, last_active_at, settings{allow_to_be_invited_by, allow_to_be_searched, use_two_step_authentication, …}, password_set, marketing_consent}`.
+- **Dane sklepu**: `GET https://embed.gog.com/userData.json` → kraj, waluty, język, `checksum{games, wishlist, …}`, `updates{messages, pendingFriendRequests, unreadChatMessages, …}`, `walletBalance`, `purchasedItems`, `friends[]`.
+
+## 2. Biblioteka (algorytm)
+1. `GET https://galaxy-library.gog.com/users/{uid}/releases` → `{total_count, limit: 500, items[]}`; element:
+   `{platform_id, external_id, origin, owned, owned_since, date_created, hidden, certificate, title?, tags?, my_rating?, …}`
+   (u nas: 180 wydań = 176 gog + 4 steam, 1 ukryte; pola opisowe null – opis daje gamesdb).
+2. Dla każdego wydania: `GET https://gamesdb.gog.com/platforms/{platform_id}/external_releases/{external_id}` →
+   `{id, game_id, platform_id, external_id, type: game|dlc|…, parent_id, dlcs_ids, title{"*", "en-US", …}, sorting_title, summary,
+   supported_operating_systems[], available_languages[], icon/logo{url_format}, game{type, visible_in_library, genres, themes,
+   developers, publishers, releases[], screenshots, videos, artworks, vertical_cover/cover/background/horizontal_artwork/logo/icon{url_format}}}`.
+   Klient wysyła ich ~180 równolegle przy starcie (cache ETag). Część przekierowuje przez `sso.gog.com/session/relogin?redirect_url=…` (ciasteczko sesji).
+3. Widok „Posiadane gry” = wydania `owned && !hidden` z `type == game` (bez DLC) → 103 u nas.
+4. Obrazy: `url_format` z `{formatter}` i `{ext}` (np. `_glx_vertical_cover`, `_glx_square_icon_v2`, `_glx_bg_top_padding_7`; `.webp`).
+- Zewnętrzne platformy: `GET https://external-accounts.gog.com/users/{uid}/platform_login_sessions`, `GET https://external-users.gog.com/users/{uid}/external_users`, gamesdb `platforms/steam/...`.
+
+## 3. Granie i statystyki
+- `GET https://gameplay.gog.com/users/{uid}/touches` → `{limit, page_token, items[{release_per_platform_id, date_touched}]}` (ostatnio dotykane gry, stronicowanie tokenem).
+- `GET https://gameplay.gog.com/users/{uid}/external_game_time_stats?_version=…` (czas gry na innych platformach).
+- Zapisy w chmurze: `GET https://cloudstorage.gog.com/v2/users/{uid}/containers?limit=50&page=1` →
+  `{pagination{page, limit, pages}, items[{games[], container{size, files, space_id, quota}}]}`.
+
+## 4. Społeczność
+- `GET https://chat.gog.com/users/{uid}/friends_main` → `items[{user_id, username, is_employee, friend_status, images{medium, medium_2x}, room{id, participants[], second_participant, name, last_active, unread_messages_count, state, …}}]`.
+- `GET https://chat.gog.com/users/{uid}/invitations`.
+- Obecność: `POST https://presence.gog.com/users/{uid}/status` `{"application_type":"GOG Galaxy","force_update":false,"presence":"online","version":"2.1.13.83"}` → 204;
+  `GET https://presence.gog.com/statuses?user_id=…`.
+- Powiadomienia: `GET https://notifications.gog.com/clients/46899977096215655/users/{uid}/notifications?types=…`; na żywo `wss://notifications-pusher.gog.com` (protobuf).
+
+## 5. Sklep i reszta
+`catalog.gog.com/v1/catalog`, `pricing.gog.com/v1/products/{personalized_prices,lowest_price_before_discount}?countryCode&currencyCode&productIds`,
+`api.gog.com/v2/games/{id}`, `recommendations-api.gog.com/v1/recommendations/{galaxy_generic,new_arrivals,tags/}`, `galaxy-promos.gog.com/active/banners`,
+`patrons.gog.com/v1/patrons`, `embed.gog.com/{cart,user/wishlist-available-only.json,api/news}`, konfiguracja: `cfg.gog.com/desktop-galaxy-client/config.json`,
+`remote-config.gog.com/components/{galaxy_client,galaxy_plugins,GOGGalaxyCommunicationService/clients/{id}}`.
+
+## Telemetria (w labie ZABLOKOWANA, w OpenGalaxy nie implementujemy)
+`insights-collector.gog.com/clients/{id}/events` (np. `client_launched`, `account_type: admin`), `galaxy-client-reports.gog.com/problem.php`
+(raporty błędów, m.in. `isRunningOnWine`), `galaxy-logs-collector.gog.com` (CrashReporter), `galaxy-log.gog.com` (GalaxyCommunication).
+Blokada: hak `getaddrinfo`/`gethostbyname` w `lab/frida/gadget_tls.js` (tylko procesy GOG).

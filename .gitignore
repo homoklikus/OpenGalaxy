@@ -1,0 +1,25 @@
+# dane wrażliwe / duże - NIE commitować
+lab/prefix/
+lab/prefix-*/
+lab/mcp/siec/
+lab/mcp/logi/
+lab/mcp/zrzuty/
+lab/mcp/_og_addon.py
+lab/mcp/_mitm_ca.reg
+installer/*.exe
+installer/*.part
+analysis/extracted/
+lab/frida/*.so
+lab/frida/*.xz
+analysis/api/probki/
+
+# Rust
+target/
+
+# Binarki GOG (własność GOG, nie redystrybuujemy)
+GOG_Galaxy_2.0.exe
+installer/*.json
+installer/curl.log
+# lokalne
+lab/mcp/config.json
+lab/mcp/__pycache__/

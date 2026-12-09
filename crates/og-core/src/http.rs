@@ -1,0 +1,95 @@
+//! Klient HTTP usług GOG z automatycznym odświeżaniem tokenu.
+
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use serde::de::DeserializeOwned;
+use tokio::sync::Mutex;
+
+use crate::konto::{self, Tokeny};
+use crate::stale;
+
+pub struct Klient {
+    http: reqwest::Client,
+    tokeny: Mutex<Option<Tokeny>>,
+    /// Czy zapisywać odświeżone tokeny na dysk.
+    trwaly: bool,
+}
+
+impl Klient {
+    pub fn nowy_http() -> Result<reqwest::Client> {
+        Ok(reqwest::Client::builder()
+            .user_agent(stale::USER_AGENT)
+            .timeout(Duration::from_secs(30))
+            .connect_timeout(Duration::from_secs(10))
+            .build()?)
+    }
+
+    /// Klient z tokenami z dysku (`~/.config/opengalaxy/konto.json`).
+    pub fn z_dysku() -> Result<Self> {
+        Ok(Self { http: Self::nowy_http()?, tokeny: Mutex::new(Tokeny::wczytaj()?), trwaly: true })
+    }
+
+    pub fn z_tokenami(t: Tokeny) -> Result<Self> {
+        Ok(Self { http: Self::nowy_http()?, tokeny: Mutex::new(Some(t)), trwaly: false })
+    }
+
+    pub fn http(&self) -> &reqwest::Client {
+        &self.http
+    }
+
+    /// Ważne tokeny – odświeża je, gdy wygasają.
+    pub async fn tokeny(&self) -> Result<Tokeny> {
+        let mut g = self.tokeny.lock().await;
+        let t = g.clone().context("nie zalogowano – uruchom `og login`")?;
+        if t.wazny() {
+            return Ok(t);
+        }
+        let n = konto::odswiez(&self.http, &t).await.context("odświeżenie tokenu")?;
+        if self.trwaly {
+            n.zapisz()?;
+        }
+        *g = Some(n.clone());
+        Ok(n)
+    }
+
+    async fn wymus_odswiezenie(&self) -> Result<Tokeny> {
+        let mut g = self.tokeny.lock().await;
+        let t = g.clone().context("nie zalogowano")?;
+        let n = konto::odswiez(&self.http, &t).await?;
+        if self.trwaly {
+            n.zapisz()?;
+        }
+        *g = Some(n.clone());
+        Ok(n)
+    }
+
+    /// GET z autoryzacją; przy 401 jedno odświeżenie tokenu i ponowienie.
+    pub async fn get_json<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
+        let mut t = self.tokeny().await?;
+        for proba in 0..2 {
+            let r = self.http.get(url).bearer_auth(&t.access_token).send().await.with_context(|| format!("GET {url}"))?;
+            let s = r.status();
+            if s == reqwest::StatusCode::UNAUTHORIZED && proba == 0 {
+                t = self.wymus_odswiezenie().await?;
+                continue;
+            }
+            if !s.is_success() {
+                let tekst = r.text().await.unwrap_or_default();
+                bail!("GET {url}: HTTP {s} {}", tekst.chars().take(200).collect::<String>());
+            }
+            return r.json().await.with_context(|| format!("JSON z {url}"));
+        }
+        bail!("GET {url}: autoryzacja nieudana")
+    }
+
+    /// GET bez autoryzacji (usługi publiczne, np. gamesdb).
+    pub async fn get_json_publiczny<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
+        let r = self.http.get(url).send().await.with_context(|| format!("GET {url}"))?;
+        let s = r.status();
+        if !s.is_success() {
+            bail!("GET {url}: HTTP {s}");
+        }
+        r.json().await.with_context(|| format!("JSON z {url}"))
+    }
+}

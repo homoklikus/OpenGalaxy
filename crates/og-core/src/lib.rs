@@ -1,0 +1,13 @@
+//! Rdzeń OpenGalaxy – natywna implementacja usług klienta GOG Galaxy.
+//!
+//! Zachowanie odtworzone z analizy GOG Galaxy 2.1.13.83 (zob. `analysis/api/SPECYFIKACJA_RDZENIA.md`).
+//! OpenGalaxy nie wysyła telemetrii.
+
+pub mod biblioteka;
+pub mod http;
+pub mod konto;
+pub mod sciezki;
+pub mod stale;
+
+pub use http::Klient;
+pub use konto::Tokeny;
