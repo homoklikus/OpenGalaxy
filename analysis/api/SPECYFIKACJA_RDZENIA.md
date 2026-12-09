@@ -76,3 +76,27 @@ Blokada: hak `getaddrinfo`/`gethostbyname` w `lab/frida/gadget_tls.js` (tylko pr
 - `etags.db`: tabela ETags(requestUrlHash = **MD5 pełnego URL**, eTag, response = treść skompresowana zlib/gzip, requestedAt) – lokalny bufor odpowiedzi
   (pozwala odczytać odpowiedzi, które w nagraniu przyszły jako 304).
 - `jobs.db`: kolejka zadań (pobieranie/instalacja) – do zbadania w R5.
+
+## 6. Pobieranie i instalacja – content-system v2 (nagrane: instalacja Eye of the Beholder, 2026-12-09)
+Kolejność (GalaxyClient przez GnuTLS; wszystkie z X-Instance/X-Visit, część z Authorization):
+1. **Ekran instalacji**: natywny → front `OpenInstallationScreen {GameReleaseKey}`, potem `FetchInstallationData` z `languages[{code, compressedSize, size}]`,
+   `eulas{gogUrl: https://gog-cdn-fastly.gog.com/content-system/v2/eulas/eula_pl-PL, …}`, `ownership{productId: true}`; front pobiera EULA przez `http.get`.
+   Galaxy sprawdza też (HEAD, 404 = brak) EULA niestandardowe: `content-system/v2/eulas/custom_eula/{id}/windows/eula_<lang>`, `…/eulas/{id}/windows/…`, `…/eulas/dependencies/<Dep>/eula_<lang>.html`.
+2. **Buildy**: `GET https://content-system.gog.com/products/{productId}/os/windows/builds?_version=2&generation=2` (Bearer) →
+   `{total_count, count, has_private_branches, items[{build_id, product_id, os, branch, version_name, tags[], public, date_published, generation, urls[2 CDN], link?}]}`.
+3. **Manifest repozytorium (buildu)**: `GET https://<cdn>/content-system/v2/meta/{aa}/{bb}/{hash}` (aa/bb = pierwsze 2+2 znaki hasha) → **zlib(JSON)**:
+   `{baseProductId, buildId, clientId, clientSecret, dependencies["DOSBox074_2CS"], depots[{productId, languages[], manifest, size, compressedSize}],
+   offlineDepot{…languages["*"]}, installDirectory, platform, products[{productId, name, temp_executable, temp_arguments}], scriptInterpreter, tags[], version}`.
+   CDN-y: `gog-cdn.gcdn.co`, `gog-cdn-fastly.gog.com` (manifesty bez tokenu).
+4. **Manifest depotu**: ten sam wzór `meta/{aa}/{bb}/{manifest}` → zlib(JSON) `{version, depot{items[{type: DepotFile, path, flags["executable"]?, chunks[{md5, size, compressedMd5, compressedSize}]}]}}`.
+5. **Podpisany link**: `GET https://content-system.gog.com/products/{productId}/secure_link?_version=2&generation=2&path=/` (Bearer) → adres CDN z tokenem
+   `https://gog-cdn-fastly.gog.com/token=nva=<wygaśnięcie>~dirs=4~token=<…>/content-system/v2/store/{productId}`.
+6. **Fragmenty**: `GET <secure_link>/{aa}/{bb}/{compressedMd5}` z `Range: bytes=0-` → 206, treść = zlib(fragment); weryfikacja md5 przed i po rozpakowaniu.
+7. **Zależności** (redist, np. DOSBox): `GET https://content-system.gog.com/dependencies/repository?_version=2&generation=2` →
+   `{build_id, generation, repository_manifest_urls[{endpoint_name, url, url_format, priority, max_fails, supports_generation, fallback_only}], urls[…]}`;
+   manifesty `…/content-system/v2/dependencies/meta/{aa}/{bb}/{hash}`, fragmenty `…/content-system/v2/dependencies/store/{aa}/{bb}/{md5}` (bez tokenu).
+8. Stan zadania: natywny → front `JobQueueStateChanged {IsBandwidthLimitActive, Jobs[{JobId, GameReleaseKey, Type: ProductInstall, State: Scheduled|Running|…,
+   Phase: None|GettingFileList|DownloadingFiles|…, DownloadSize, RemainingDownloadSize, PatchSize, VerificationSize, Progress{OverallProgressValue, PhaseProgressValue}, Name{slug, parameters}}]}`.
+9. **Na dysku**: `<libraryPath>/<installDirectory>/` + `goggame-{id}.info` (`{buildId, clientId, gameId, language, languages, name,
+   playTasks[{type: FileTask|URLTask, category: game|tool|document, isPrimary, path, arguments, workingDir, link}]}`) + `goggame-{id}.hashdb`,
+   `__redist`, `__support`, `cloud_saves`. Dla gier DOS: `DOSBOX\dosbox.exe -conf "..\dosbox_*.conf" … -noconsole -c "exit"` → na Linuksie systemowy DOSBox z tymi samymi plikami .conf.

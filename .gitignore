@@ -11,7 +11,7 @@ installer/*.part
 analysis/extracted/
 lab/frida/*.so
 lab/frida/*.xz
-analysis/api/probki/
+analysis/api/probki*/
 
 # Rust
 target/

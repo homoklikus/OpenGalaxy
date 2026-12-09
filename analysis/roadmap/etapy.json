@@ -24,20 +24,20 @@
   "tor": "Rozbiór GOG Galaxy",
   "nazwa": "API HTTP GOG",
   "zakres": "ruch natywny w jawnym tekście",
-  "postep": 60,
+  "postep": 65,
   "stan": "w toku",
   "bramka": "Każdy punkt API z przykładem żądania i odpowiedzi, autoryzacją i stronicowaniem",
-  "gdzie": "39 punktów API z nagrania startu, 284 pary żądanie–odpowiedź złożone z pełnymi treściami; brak jeszcze logowania kodem (authorization_code) i stronicowania"
+  "gdzie": "39 punktów API z nagrania startu plus endpoint czasu gry; 284 pary żądanie–odpowiedź; brak jeszcze części stronicowania i zapisu (POST) poza obecnością"
  },
  {
   "etap": "R3",
   "tor": "Rozbiór GOG Galaxy",
   "nazwa": "Model danych",
   "zakres": "game pieces, klucze gier, bazy sqlite",
-  "postep": 55,
+  "postep": 65,
   "stan": "w toku",
   "bramka": "Opisany schemat GamesPiecesData i baz storage; bibliotekę da się odtworzyć z API",
-  "gdzie": "Reguły biblioteki potwierdzone na żywo (certyfikat wydania, typy game/mod/dlc/spam, ukryte w liczniku); ponad 25 typów kawałków danych gry; baz sqlite jeszcze nie otwierano"
+  "gdzie": "Reguły biblioteki potwierdzone na żywo; bazy storage otwarte (86 tabel galaxy-2.0.db, bufor etags.db z kluczem MD5 adresu); ponad 25 typów kawałków danych gry"
  },
  {
   "etap": "R4",
@@ -64,10 +64,10 @@
   "tor": "Rozbiór GOG Galaxy",
   "nazwa": "Granie",
   "zakres": "start gry, czas gry, chmura, osiągnięcia",
-  "postep": 5,
+  "postep": 10,
   "stan": "do zrobienia",
   "bramka": "Nagrane uruchomienie gry z SDK: osiągnięcia, czas gry, zapisy w chmurze",
-  "gdzie": "Znane punkty gameplay i cloudstorage z nagrania startu"
+  "gdzie": "Czas gry i ostatnie uruchomienia rozpracowane (gameplay external_game_time_stats); sesje gry i osiągnięcia jeszcze nie"
  },
  {
   "etap": "R7",
@@ -104,10 +104,10 @@
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Biblioteka",
   "zakres": "gry GOG i innych platform",
-  "postep": 75,
-  "stan": "w toku",
+  "postep": 100,
+  "stan": "zrobione",
   "bramka": "Ta sama lista 103 gier co w oficjalnym kliencie, z okładkami i czasem gry",
-  "gdzie": "og biblioteka zwraca 103 gry jak GOG Galaxy (180 wydań, X-Gog-Library-Cert, typy game+mod, ukryte wliczane); okładki z gamesdb; brak jeszcze czasu gry"
+  "gdzie": "og biblioteka: 103 gry jak w GOG Galaxy, okładki z gamesdb, czas gry zgodny z bazą Galaxy dla 180/180 wydań"
  },
  {
   "etap": "I3",

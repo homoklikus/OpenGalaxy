@@ -148,7 +148,11 @@ def main():
                         try:
                             wpis["cialo"] = json.loads(cialo)
                         except Exception:  # noqa: BLE001
-                            wpis["cialo"] = cialo[:20000].decode("utf-8", "replace")
+                            try:  # content-system v2: manifesty meta to JSON skompresowany zlib
+                                wpis["cialo"] = json.loads(zlib.decompress(o[2]))
+                                wpis["kodowanie"] = "zlib"
+                            except Exception:  # noqa: BLE001
+                                wpis["cialo"] = cialo[:20000].decode("utf-8", "replace")
                 plik = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{host}{sciezka.split('?')[0]}")[:120]
                 sciezka_pliku = os.path.join(dst, f"{len(indeks):04d}_{metoda}_{plik}.json")
                 with open(sciezka_pliku, "w", encoding="utf-8") as f:
