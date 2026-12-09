@@ -135,11 +135,12 @@ async fn lista(wszystko: bool, json: bool) -> Result<()> {
     }
     let bledy = gry.iter().filter(|g| g.blad_opisu.is_some()).count();
     eprintln!(
-        "\nWydań: {} (serwer: {}), wg typu: {:?}, bez opisu: {bledy}\nPosiadane gry (jak w GOG Galaxy): {}",
+        "\nWydań: {} (serwer: {}), wg typu: {:?}, bez opisu: {bledy}\nPosiadane gry (licznik jak w GOG Galaxy): {}, w tym ukrytych: {}",
         gry.len(),
         total.map(|t| t.to_string()).unwrap_or("?".into()),
         biblioteka::wg_typu(&gry),
-        posiadane.len()
+        posiadane.len(),
+        posiadane.len() - biblioteka::widoczne_gry(&gry).len()
     );
     for g in gry.iter().filter(|g| g.blad_opisu.is_some()).take(5) {
         eprintln!("  brak opisu {}: {}", g.klucz, g.blad_opisu.as_deref().unwrap_or(""));

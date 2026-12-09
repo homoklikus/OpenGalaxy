@@ -83,31 +83,31 @@
   "etap": "I0",
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Fundament",
-  "zakres": "stos, repozytorium, architektura",
-  "postep": 0,
-  "stan": "do zrobienia",
+  "zakres": "Rust, repozytorium git, workspace og-core + og-cli",
+  "postep": 100,
+  "stan": "zrobione",
   "bramka": "Repozytorium, wybrany stos i szkielet aplikacji, który się buduje",
-  "gdzie": "Nie zaczęte"
+  "gdzie": "Repozytorium git (commit 85fc610), workspace Rust: og-core (rdzeń) i og-cli (narzędzie og); interfejs później w Slint; testy przechodzą"
  },
  {
   "etap": "I1",
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Konto",
   "zakres": "logowanie OAuth, odświeżanie tokenu",
-  "postep": 0,
-  "stan": "do zrobienia",
+  "postep": 70,
+  "stan": "w toku",
   "bramka": "Logowanie i odświeżanie tokenu bez oficjalnego klienta",
-  "gdzie": "Przepływ OAuth poznany (auth.gog.com, login.gog.com)"
+  "gdzie": "Kod gotowy w og-core: logowanie przez przeglądarkę (kod autoryzacji), odświeżanie, zapis tokenów 0600; czeka na próbę logowania na prawdziwym koncie"
  },
  {
   "etap": "I2",
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Biblioteka",
   "zakres": "gry GOG i innych platform",
-  "postep": 0,
-  "stan": "do zrobienia",
+  "postep": 40,
+  "stan": "w toku",
   "bramka": "Ta sama lista 103 gier co w oficjalnym kliencie, z okładkami i czasem gry",
-  "gdzie": "Nie zaczęte"
+  "gdzie": "Algorytm biblioteki zaimplementowany (galaxy-library + gamesdb, filtr gier); czeka na porównanie z 103 grami po zalogowaniu"
  },
  {
   "etap": "I3",

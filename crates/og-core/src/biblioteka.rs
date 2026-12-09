@@ -27,6 +27,10 @@ pub struct Wydanie {
     pub date_created: Option<i64>,
     #[serde(default)]
     pub origin: Option<String>,
+    /// JWT poświadczający posiadanie – Galaxy wysyła go do gamesdb w `X-Gog-Library-Cert`.
+    /// Bez niego gamesdb zwraca 404 dla części wydań (niepublicznych / wycofanych).
+    #[serde(default, skip_serializing)]
+    pub certificate: Option<String>,
 }
 
 impl Wydanie {
@@ -100,7 +104,11 @@ pub async fn wydania(k: &Klient) -> Result<(Vec<Wydanie>, Option<u64>)> {
 /// Opis jednego wydania z gamesdb.
 pub async fn opis(k: &Klient, w: &Wydanie) -> Result<OpisWydania> {
     let url = format!("{}/platforms/{}/external_releases/{}", stale::GAMESDB, w.platform_id, w.external_id);
-    let v: Value = k.get_json_publiczny(&url).await?;
+    let mut naglowki = Vec::new();
+    if let Some(c) = &w.certificate {
+        naglowki.push(("X-Gog-Library-Cert", c.as_str()));
+    }
+    let v: Value = k.get_json_z(&url, &naglowki).await?;
     Ok(opis_z_gamesdb(&v))
 }
 
@@ -127,12 +135,23 @@ pub async fn biblioteka(k: &Klient) -> Result<(Vec<Gra>, Option<u64>)> {
     Ok((gry, total))
 }
 
-/// Widok „Posiadane gry” z GOG Galaxy.
+/// Czy typ wydania z gamesdb jest pozycją biblioteki (Galaxy pokazuje gry i mody; DLC i pakiety „spam” nie).
+pub fn typ_w_bibliotece(typ: &str) -> bool {
+    matches!(typ, "game" | "mod")
+}
+
+/// Gry jak licznik „Posiadane gry” w GOG Galaxy: posiadane wydania typu gra/mod, widoczne w bibliotece,
+/// razem z ukrytymi przez użytkownika (licznik Galaxy je wlicza, siatka ich nie pokazuje).
 pub fn posiadane_gry(gry: &[Gra]) -> Vec<&Gra> {
     gry.iter()
-        .filter(|g| g.wydanie.owned && !g.wydanie.hidden)
-        .filter(|g| g.opis.as_ref().map(|o| o.typ == "game" && o.widoczne_w_bibliotece).unwrap_or(false))
+        .filter(|g| g.wydanie.owned)
+        .filter(|g| g.opis.as_ref().map(|o| typ_w_bibliotece(&o.typ) && o.widoczne_w_bibliotece).unwrap_or(false))
         .collect()
+}
+
+/// Gry widoczne w siatce biblioteki (bez ukrytych przez użytkownika).
+pub fn widoczne_gry(gry: &[Gra]) -> Vec<&Gra> {
+    posiadane_gry(gry).into_iter().filter(|g| !g.wydanie.hidden).collect()
 }
 
 /// Liczba wydań według typu (gra, dlc, …) – do raportów.

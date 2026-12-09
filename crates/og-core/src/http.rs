@@ -20,6 +20,8 @@ impl Klient {
     pub fn nowy_http() -> Result<reqwest::Client> {
         Ok(reqwest::Client::builder()
             .user_agent(stale::USER_AGENT)
+            // gamesdb potrafi przekierować przez sso.gog.com/session/relogin – ciasteczka muszą przetrwać łańcuch
+            .cookie_store(true)
             .timeout(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(10))
             .build()?)
@@ -66,9 +68,18 @@ impl Klient {
 
     /// GET z autoryzacją; przy 401 jedno odświeżenie tokenu i ponowienie.
     pub async fn get_json<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
+        self.get_json_z(url, &[]).await
+    }
+
+    /// GET z autoryzacją i dodatkowymi nagłówkami.
+    pub async fn get_json_z<T: DeserializeOwned>(&self, url: &str, naglowki: &[(&str, &str)]) -> Result<T> {
         let mut t = self.tokeny().await?;
         for proba in 0..2 {
-            let r = self.http.get(url).bearer_auth(&t.access_token).send().await.with_context(|| format!("GET {url}"))?;
+            let mut z = self.http.get(url).bearer_auth(&t.access_token);
+            for (n, v) in naglowki {
+                z = z.header(*n, *v);
+            }
+            let r = z.send().await.with_context(|| format!("GET {url}"))?;
             let s = r.status();
             if s == reqwest::StatusCode::UNAUTHORIZED && proba == 0 {
                 t = self.wymus_odswiezenie().await?;

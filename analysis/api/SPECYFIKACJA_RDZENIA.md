@@ -32,7 +32,12 @@ drugim starcie – klient trzyma cache w `ProgramData/GOG.com/Galaxy/storage/eta
    supported_operating_systems[], available_languages[], icon/logo{url_format}, game{type, visible_in_library, genres, themes,
    developers, publishers, releases[], screenshots, videos, artworks, vertical_cover/cover/background/horizontal_artwork/logo/icon{url_format}}}`.
    Klient wysyła ich ~180 równolegle przy starcie (cache ETag). Część przekierowuje przez `sso.gog.com/session/relogin?redirect_url=…` (ciasteczko sesji).
-3. Widok „Posiadane gry” = wydania `owned && !hidden` z `type == game` (bez DLC) → 103 u nas.
+   **Ważne:** Galaxy wysyła do gamesdb `Authorization: Bearer …` oraz `X-Gog-Library-Cert: <certificate>` – to pole `certificate`
+   (JWT) z elementu galaxy-library. Bez niego gamesdb zwraca 404 dla części wydań (u nas 13 ze 180). Potwierdzone: 184/184 nagranych zapytań.
+   Typy `type`: `game`, `mod`, `dlc`, `spam` (pakiety/edycje zbiorcze, `visible_in_library: false`).
+3. Licznik „Posiadane gry” = wydania `owned` z `type ∈ {game, mod}` i `visible_in_library` – **włącznie z ukrytymi przez użytkownika**
+   (u nas 102 game + 1 mod = 103, w tym 1 ukryta). Siatka biblioteki nie pokazuje ukrytych. Zweryfikowane `og biblioteka` = 103.
+   `galaxyInitData.initialGameReleaseKeys.ownedGameReleaseKeys` zawiera wszystkie 180 kluczy (filtr robi front na podstawie game pieces).
 4. Obrazy: `url_format` z `{formatter}` i `{ext}` (np. `_glx_vertical_cover`, `_glx_square_icon_v2`, `_glx_bg_top_padding_7`; `.webp`).
 - Zewnętrzne platformy: `GET https://external-accounts.gog.com/users/{uid}/platform_login_sessions`, `GET https://external-users.gog.com/users/{uid}/external_users`, gamesdb `platforms/steam/...`.
 
