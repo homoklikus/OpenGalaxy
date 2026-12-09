@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# OpenGalaxy – uruchamianie z katalogu projektu.
+# Buduje og (wydanie) gdy go brak lub źródła są nowsze, potem przekazuje argumenty.
+# Bez argumentów: stan konta i lista poleceń.
+set -euo pipefail
+KATALOG="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+BIN="$KATALOG/target/release/og"
+export PATH="$HOME/.cargo/bin:$PATH"
+
+if ! command -v cargo >/dev/null; then
+  echo "Brak cargo. Zainstaluj Rusta: https://rustup.rs" >&2; exit 1
+fi
+if [[ ! -x "$BIN" ]] || [[ -n "$(find "$KATALOG/crates" "$KATALOG/Cargo.toml" -newer "$BIN" -print -quit)" ]]; then
+  echo "Budowanie OpenGalaxy…" >&2
+  cargo build --release --quiet --manifest-path "$KATALOG/Cargo.toml"
+fi
+
+if [[ $# -eq 0 ]]; then
+  "$BIN" status || true
+  echo
+  "$BIN" --help
+  exit 0
+fi
+exec "$BIN" "$@"
