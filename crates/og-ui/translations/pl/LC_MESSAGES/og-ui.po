@@ -1,0 +1,539 @@
+# Polish translation of OpenGalaxy (og-ui).
+# Source texts are English; this file is used by Slint (@tr) and by og-ui/src/jezyk.rs.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: pl\n"
+
+msgid " • offline mode"
+msgstr " • tryb offline"
+
+msgid ", {} files created by the game remain (saves)"
+msgstr ", zostało {} plików gry (zapisy)"
+
+msgid ":00  to"
+msgstr ":00  do"
+
+msgid "A game from another platform."
+msgstr "Gra z innej platformy."
+
+msgid "A native, open-source GOG client. Sign in to reach your games, cloud saves and DRM-free ownership — with no telemetry."
+msgstr "Natywny, otwartoźródłowy klient GOG. Zaloguj się, aby mieć dostęp do gier, zapisów w chmurze i własności bez DRM — bez telemetrii."
+
+msgid "About"
+msgstr "Informacje o aplikacji"
+
+msgid "All games ({})"
+msgstr "Wszystkie gry ({})"
+
+msgid "All your GOG games in one place."
+msgstr "Wszystkie gry z GOG w jednym miejscu."
+
+msgid "Base folder"
+msgstr "Katalog bazowy"
+
+msgid "Cancel"
+msgstr "Anuluj"
+
+msgid "Cancelled"
+msgstr "Anulowane"
+
+msgid "Cancelled – downloaded chunks were removed."
+msgstr "Anulowano – pobrane fragmenty zostały usunięte."
+
+msgid "Cancelled."
+msgstr "Anulowano."
+
+msgid "Cannot run og: {}"
+msgstr "Nie można uruchomić og: {}"
+
+msgid "Changelog"
+msgstr "Dziennik zmian"
+
+msgid "Check for updates"
+msgstr "Sprawdź aktualizacje"
+
+msgid "Checking available versions…"
+msgstr "Sprawdzam dostępne wersje…"
+
+msgid "Checking…"
+msgstr "Sprawdzam…"
+
+msgid "Clear finished"
+msgstr "Wyczyść ukończone"
+
+msgid "Close the window to the system tray (downloads keep going)"
+msgstr "Zamykaj okno do zasobnika systemowego (pobieranie trwa dalej)"
+
+msgid "Cloud saves"
+msgstr "Zapisy w chmurze"
+
+msgid "Confirm code"
+msgstr "Potwierdź kod"
+
+msgid "Continue offline"
+msgstr "Kontynuuj offline"
+
+msgid "Could not check: {}"
+msgstr "Nie udało się sprawdzić: {}"
+
+msgid "Could not load the game page: {}"
+msgstr "Nie udało się wczytać strony gry: {}"
+
+msgid "DRM-free ownership"
+msgstr "Własność bez DRM"
+
+msgid "Default folder"
+msgstr "Domyślny katalog"
+
+msgid "Details are available for GOG games after signing in."
+msgstr "Szczegóły są dostępne dla gier GOG po zalogowaniu."
+
+msgid "Detected Wine/Proton runners"
+msgstr "Wykryte runnery Wine/Proton"
+
+msgid "Done: {} file(s), MD5 verified: {}, in {}"
+msgstr "Gotowe: {} plik(ów), MD5 sprawdzone: {}, w {}"
+
+msgid "Done: {} {} ({}), {} files, {}"
+msgstr "Gotowe: {} {} ({}), {} plików, {}"
+
+msgid "Download installer"
+msgstr "Pobierz instalator"
+
+msgid "Downloading"
+msgstr "Pobieranie"
+
+msgid "Downloads"
+msgstr "Pobieranie"
+
+msgid "Downloads and updates"
+msgstr "Pobieranie i aktualizacje"
+
+msgid "Error"
+msgstr "Błąd"
+
+msgid "Error: {}"
+msgstr "Błąd: {}"
+
+msgid "File verification"
+msgstr "Sprawdzanie plików"
+
+msgid "Finished"
+msgstr "Ukończone"
+
+msgid "Friends"
+msgstr "Znajomi"
+
+msgid "GAME DETAILS"
+msgstr "SZCZEGÓŁY GRY"
+
+msgid "GOG client for Linux"
+msgstr "Klient GOG dla Linuksa"
+
+msgid "GOG offers no offline installers for this game."
+msgstr "GOG nie udostępnia instalatorów offline tej gry."
+
+msgid "Game installation"
+msgstr "Instalacja gier"
+
+msgid "Game language"
+msgstr "Język gry"
+
+msgid "Game page  ›"
+msgstr "Strona gry  ›"
+
+msgid "GitHub releases (homoklikus/OpenGalaxy)"
+msgstr "wydania na GitHubie (homoklikus/OpenGalaxy)"
+
+msgid "Install – {}"
+msgstr "Zainstaluj – {}"
+
+msgid "Installation"
+msgstr "Instalacja"
+
+msgid "Installed"
+msgstr "Zainstalowane"
+
+msgid "Installed ({})"
+msgstr "Zainstalowane ({})"
+
+msgid "Installed games run without a network."
+msgstr "Zainstalowane gry działają bez sieci."
+
+msgid "Installed {} – restart OpenGalaxy."
+msgstr "Zainstalowano {} – uruchom OpenGalaxy ponownie."
+
+msgid "Installing requires signing in."
+msgstr "Instalacja wymaga zalogowania."
+
+msgid "Interface language"
+msgstr "Język interfejsu"
+
+msgid "Key features"
+msgstr "Najważniejsze cechy"
+
+msgid "Last played"
+msgstr "Ostatnio grano"
+
+msgid "Last sync: {}"
+msgstr "Ostatnia synchronizacja: {}"
+
+msgid "Library"
+msgstr "Biblioteka"
+
+msgid "Library: {}"
+msgstr "Biblioteka: {}"
+
+msgid "Live notifications"
+msgstr "Powiadomienia na żywo"
+
+msgid "Loading game page…"
+msgstr "Wczytuję stronę gry…"
+
+msgid "Loading…"
+msgstr "Wczytuję…"
+
+msgid "Manage game downloads, updates and file verification."
+msgstr "Zarządzaj pobieraniem gier, aktualizacjami i sprawdzaniem plików."
+
+msgid "Name A–Z"
+msgstr "Nazwa A–Z"
+
+msgid "Name Z–A"
+msgstr "Nazwa Z–A"
+
+msgid "No changelog."
+msgstr "Brak dziennika zmian."
+
+msgid "No data."
+msgstr "Brak danych."
+
+msgid "No version that can be installed on Linux."
+msgstr "Brak wersji do zainstalowania na Linuksie."
+
+msgid "Not installed ({})"
+msgstr "Niezainstalowane ({})"
+
+msgid "Not owned"
+msgstr "Nie posiadasz"
+
+msgid "Not synced."
+msgstr "Nie synchronizowano."
+
+msgid "Official GOG installers (e.g. setup_*.exe + .bin, .sh, .pkg), verified with MD5. They go to a subfolder named after the game."
+msgstr "Oficjalne instalatory GOG (np. setup_*.exe + .bin, .sh, .pkg), sprawdzane sumą MD5. Trafią do podkatalogu z tytułem gry."
+
+msgid "Offline installer"
+msgstr "Instalator offline"
+
+msgid "Offline installer – {}"
+msgstr "Instalator offline – {}"
+
+msgid "Offline mode."
+msgstr "Tryb offline."
+
+msgid "Offline play"
+msgstr "Gra offline"
+
+msgid "OpenGalaxy sends no telemetry – there is no switch for it here."
+msgstr "OpenGalaxy nie wysyła telemetrii – nie ma tu takiego przełącznika."
+
+msgid "OpenGalaxy version"
+msgstr "Wersja OpenGalaxy"
+
+msgid "Overview"
+msgstr "Przegląd"
+
+msgid "Owned on GOG • DRM-free"
+msgstr "Własność w GOG • Bez DRM"
+
+msgid "Paste the address with code=… or just the code"
+msgstr "Wklej adres z code=… albo sam kod"
+
+msgid "Paused"
+msgstr "Wstrzymane"
+
+msgid "Paused – {} / {}"
+msgstr "Wstrzymane – {} / {}"
+
+msgid "Platform"
+msgstr "Wersja systemu"
+
+msgid "Play time"
+msgstr "Czas gry"
+
+msgid "Preparing…"
+msgstr "Przygotowanie…"
+
+msgid "Privacy"
+msgstr "Prywatność"
+
+msgid "Queued"
+msgstr "W kolejce"
+
+msgid "Quit"
+msgstr "Zakończ"
+
+msgid "Recently played"
+msgstr "Ostatnio grane"
+
+msgid "Refresh"
+msgstr "Odśwież"
+
+msgid "Released {}"
+msgstr "Premiera {}"
+
+msgid "Report play time to GOG (like GOG Galaxy)"
+msgstr "Zgłaszaj czas gry do GOG (jak GOG Galaxy)"
+
+msgid "Runner"
+msgstr "Runner"
+
+msgid "SDK service for games (achievements, stats)"
+msgstr "Usługa SDK dla gier (osiągnięcia, statystyki)"
+
+msgid "Screenshots ({})"
+msgstr "Zrzuty ekranu ({})"
+
+msgid "Search your library…  (Ctrl+K)"
+msgstr "Szukaj gier w bibliotece…  (Ctrl+K)"
+
+msgid "Set the limit itself on the Downloads page. Outside these hours downloads run unlimited."
+msgstr "Wartość limitu ustawiasz na stronie Pobieranie. Poza tymi godzinami pobieranie idzie bez limitu."
+
+msgid "Settings"
+msgstr "Ustawienia"
+
+msgid "Settings: {}"
+msgstr "Ustawienia: {}"
+
+msgid "Show OpenGalaxy"
+msgstr "Pokaż OpenGalaxy"
+
+msgid "Show friends what you're playing (presence)"
+msgstr "Pokazuj znajomym, w co grasz (obecność)"
+
+msgid "Sign in to your GOG account"
+msgstr "Zaloguj się na swoje konto GOG"
+
+msgid "Sign in via GOG website"
+msgstr "Zaloguj się przez stronę GOG"
+
+msgid "Sign out"
+msgstr "Wyloguj"
+
+msgid "Sign-in failed: {}"
+msgstr "Logowanie nieudane: {}"
+
+msgid "Size"
+msgstr "Rozmiar"
+
+msgid "Sort:"
+msgstr "Sortuj:"
+
+msgid "Speed limit"
+msgstr "Limit prędkości"
+
+msgid "Speed limit only between"
+msgstr "Limit prędkości tylko w godzinach"
+
+msgid "Start installation"
+msgstr "Rozpocznij instalację"
+
+msgid "Starting {}…"
+msgstr "Uruchamiam {}…"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Sync cloud saves before and after playing"
+msgstr "Synchronizuj zapisy w chmurze przed grą i po niej"
+
+msgid "Synced just like in GOG Galaxy."
+msgstr "Synchronizacja jak w GOG Galaxy."
+
+msgid "Syncs the next time you start the game."
+msgstr "Synchronizacja przy najbliższym uruchomieniu gry."
+
+msgid "Systems"
+msgstr "Systemy"
+
+msgid "The game does not use Galaxy services."
+msgstr "Gra bez usług Galaxy."
+
+msgid "The game has no GOG achievements."
+msgstr "Gra nie ma osiągnięć GOG."
+
+msgid "The queue is empty – install a game from your library."
+msgstr "Kolejka jest pusta – zainstaluj grę z biblioteki."
+
+msgid "This game has no DLC."
+msgstr "Gra nie ma DLC."
+
+msgid "This game is from another platform – only GOG games can be installed."
+msgstr "To gra z innej platformy – instalacja tylko dla gier GOG."
+
+msgid "Uninstall"
+msgstr "Odinstaluj"
+
+msgid "Uninstall: {}"
+msgstr "Odinstalowanie: {}"
+
+msgid "Uninstalled {}: {} files"
+msgstr "Odinstalowano {}: {} plików"
+
+msgid "Update"
+msgstr "Aktualizacja"
+
+msgid "Update installed games automatically"
+msgstr "Automatycznie aktualizuj zainstalowane gry"
+
+msgid "Update: {}"
+msgstr "Aktualizacja: {}"
+
+msgid "Updates"
+msgstr "Aktualizacje"
+
+msgid "Updates ({})"
+msgstr "Aktualizacje ({})"
+
+msgid "Version"
+msgstr "Wersja"
+
+msgid "Version {} is available, installation failed: {}"
+msgstr "Wersja {} dostępna, instalacja nieudana: {}"
+
+msgid "WELCOME TO OPENGALAXY"
+msgstr "WITAMY W OPENGALAXY"
+
+msgid "Waiting for its turn…"
+msgstr "Oczekuje na swoją kolej…"
+
+msgid "You have the latest version."
+msgstr "Masz najnowszą wersję."
+
+msgid "You sign in on the GOG website (your password and 2FA are entered only there). After signing in, copy the address of the page the browser redirected to and paste it below."
+msgstr "Logowanie odbywa się na stronie GOG (hasło i 2FA wpisujesz tylko tam). Po zalogowaniu skopiuj adres strony, na którą przekierowała przeglądarka, i wklej go poniżej."
+
+msgid "Your GOG library on Linux"
+msgstr "Twoja biblioteka GOG na Linuksie"
+
+msgid "Your games are yours forever."
+msgstr "Twoje gry są Twoje na zawsze."
+
+msgid "Your library"
+msgstr "Twoja biblioteka"
+
+msgid "cloud: {}"
+msgstr "chmura: {}"
+
+msgid "default"
+msgstr "domyślny"
+
+msgid "from"
+msgstr "od"
+
+msgid "linux – native version; windows – via Wine/Proton; osx – files only."
+msgstr "linux – wersja natywna; windows – przez Wine/Proton; osx – tylko pliki."
+
+msgid "no limit"
+msgstr "bez limitu"
+
+msgid "playing {}"
+msgstr "gra w {}"
+
+msgid "publisher {}"
+msgstr "wydawca {}"
+
+msgid "the game has no GOG cloud saves"
+msgstr "gra nie ma zapisów w chmurze GOG"
+
+msgid "the game is not installed"
+msgstr "gra nie jest zainstalowana"
+
+msgid "uploaded {}, downloaded {}, conflicts {}, unchanged {}"
+msgstr "wysłane {}, pobrane {}, konflikty {}, bez zmian {}"
+
+msgid "{} / {} • {}/s • {} left"
+msgstr "{} / {} • {}/s • pozostało {}"
+
+msgid "{} games • {} installed • DRM-free ownership from GOG"
+msgstr "{} gier • {} zainstalowanych • własność bez DRM z GOG"
+
+msgid "{} h {} min"
+msgstr "{} godz. {} min"
+
+msgid "{} is not installed."
+msgstr "{} nie jest zainstalowana."
+
+msgid "{} is up to date ({})."
+msgstr "{} jest aktualna ({})."
+
+msgid "{} items • downloading: {} • queued: {} • finished: {}"
+msgstr "{} pozycji • pobierane: {} • w kolejce: {} • ukończone: {}"
+
+msgid "{}: syncing saves…"
+msgstr "{}: synchronizuję zapisy…"
+
+msgid "‹ Library"
+msgstr "‹ Biblioteka"
+
+msgid "↑ Update"
+msgstr "↑ Aktualizuj"
+
+msgid "⏸ Pause all"
+msgstr "⏸ Wstrzymaj wszystko"
+
+msgid "▶  Play"
+msgstr "▶  Graj"
+
+msgid "▶ Resume all"
+msgstr "▶ Wznów wszystko"
+
+msgid "○ Not installed"
+msgstr "○ Niezainstalowana"
+
+msgid "● Installed ({})"
+msgstr "● Zainstalowana ({})"
+
+msgid "☁  Cloud saves"
+msgstr "☁  Zapisy w chmurze"
+
+msgid "☁ Sync now"
+msgstr "☁ Synchronizuj teraz"
+
+msgid "✓ DRM-free\n✓ Yours forever\n✓ Play offline\n✓ No telemetry"
+msgstr "✓ Bez DRM\n✓ Twoje na zawsze\n✓ Graj offline\n✓ Bez telemetrii"
+
+msgid "✓ Owned"
+msgstr "✓ Posiadane"
+
+msgid "✓ Verify files"
+msgstr "✓ Sprawdź pliki"
+
+msgid "⤓  Install…"
+msgstr "⤓  Zainstaluj…"
+
+msgid "⤓ Offline installer…"
+msgstr "⤓ Instalator offline…"
+
+msgid "⤓ Update"
+msgstr "⤓ Aktualizacja"
+
+msgid "⤓ Update available"
+msgstr "⤓ Aktualizacja dostępna"
+
+msgid "🏆  Achievements"
+msgstr "🏆  Osiągnięcia"
+
+msgid "📁 Folder"
+msgstr "📁 Folder"
+
+msgctxt "game"
+msgid "Installed"
+msgstr "Zainstalowana"
+
+msgctxt "game"
+msgid "Not installed"
+msgstr "Niezainstalowana"

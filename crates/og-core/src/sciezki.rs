@@ -53,6 +53,9 @@ pub struct UstawieniaOgolne {
     pub limit_od: Option<u8>,
     #[serde(default)]
     pub limit_do: Option<u8>,
+    /// Język interfejsu graficznego: "pl" | "en"; brak = według języka systemu.
+    #[serde(default)]
+    pub jezyk_interfejsu: Option<String>,
 }
 
 impl UstawieniaOgolne {

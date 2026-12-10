@@ -1,5 +1,7 @@
 //! OpenGalaxy – interfejs graficzny (Slint). Cała logika jest w og-core; tu tylko widok i zadania w tle.
 
+mod jezyk;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -11,6 +13,7 @@ use anyhow::Result;
 use og_core::instalacja::{self, Postep, System, Tryb};
 use og_core::uruchamianie::{self as u, Zainstalowana};
 use og_core::{Klient, Tokeny, biblioteka, chmura, konto, pusher, sciezki, spolecznosc};
+use jezyk::{t, tf};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 
 slint::include_modules!();
@@ -75,18 +78,18 @@ struct Zad {
 impl Zad {
     fn wiersz(&self) -> Zadanie {
         let rodzaj = match self.tryb {
-            _ if self.instalator => "Instalator offline",
-            Tryb::Instalacja => "Instalacja",
-            Tryb::Aktualizacja => "Aktualizacja",
-            Tryb::Naprawa => "Sprawdzanie plików",
+            _ if self.instalator => t("Offline installer"),
+            Tryb::Instalacja => t("Installation"),
+            Tryb::Aktualizacja => t("Update"),
+            Tryb::Naprawa => t("File verification"),
         };
         let stan = match self.stan {
-            StanZad::Oczekuje => "W kolejce",
-            StanZad::Pobiera if self.postep.wstrzymane() => "Wstrzymane",
-            StanZad::Pobiera => "Pobieranie",
-            StanZad::Gotowe => "Ukończone",
-            StanZad::Blad => "Błąd",
-            StanZad::Anulowane => "Anulowane",
+            StanZad::Oczekuje => t("Queued"),
+            StanZad::Pobiera if self.postep.wstrzymane() => t("Paused"),
+            StanZad::Pobiera => t("Downloading"),
+            StanZad::Gotowe => t("Finished"),
+            StanZad::Blad => t("Error"),
+            StanZad::Anulowane => t("Cancelled"),
         };
         Zadanie {
             tytul: format!("{} – {rodzaj} ({})", self.wpis.tytul, self.system).into(),
@@ -97,6 +100,7 @@ impl Zad {
             oczekuje: self.stan == StanZad::Oczekuje,
             wstrzymane: self.stan == StanZad::Pobiera && self.postep.wstrzymane(),
             zakonczone: matches!(self.stan, StanZad::Gotowe | StanZad::Blad | StanZad::Anulowane),
+            blad: self.stan == StanZad::Blad,
         }
     }
 }
@@ -110,7 +114,7 @@ fn mb(b: u64) -> String {
 }
 
 fn czas_gry(min: u64) -> String {
-    if min == 0 { "—".into() } else { format!("{} godz. {:02} min", min / 60, min % 60) }
+    if min == 0 { "—".into() } else { tf("{} h {} min", &[&(min / 60), &format!("{:02}", min % 60)]) }
 }
 
 fn data(t: Option<i64>) -> String {
@@ -177,10 +181,9 @@ fn odswiez_widok(okno: &Okno, stan: &Wspolny) {
     let zainst = s.wpisy.iter().filter(|w| !w.instalacje.is_empty()).count();
     okno.set_podsumowanie(
         format!(
-            "{} gier • {} zainstalowanych • własność bez DRM z GOG{}",
-            s.wpisy.len(),
-            zainst,
-            if s.offline { " • tryb offline" } else { "" }
+            "{}{}",
+            tf("{} games • {} installed • DRM-free ownership from GOG", &[&s.wpisy.len(), &zainst]),
+            if s.offline { t(" • offline mode") } else { "" }
         )
         .into(),
     );
@@ -195,7 +198,7 @@ fn odswiez_widok(okno: &Okno, stan: &Wspolny) {
     let aktywne = s.kolejka.iter().filter(|z| z.stan == StanZad::Pobiera).count();
     let czeka = s.kolejka.iter().filter(|z| z.stan == StanZad::Oczekuje).count();
     let gotowe = s.kolejka.iter().filter(|z| z.stan == StanZad::Gotowe).count();
-    okno.set_kolejka_opis(format!("{} pozycji • pobierane: {aktywne} • w kolejce: {czeka} • ukończone: {gotowe}", s.kolejka.len()).into());
+    okno.set_kolejka_opis(tf("{} items • downloading: {} • queued: {} • finished: {}", &[&s.kolejka.len(), &aktywne, &czeka, &gotowe]).into());
     let e: Vec<SharedString> = s.zdarzenia.iter().rev().take(40).map(|x| x.into()).collect();
     okno.set_zdarzenia(ModelRc::new(VecModel::from(e)));
 }
@@ -371,7 +374,7 @@ async fn przeladuj(k: Option<Arc<Klient>>, okno: Weak<Okno>, stan: Wspolny) {
         }
         Err(e) => {
             w_interfejsie(&okno, &stan, |o| o.set_ladowanie(false));
-            powiadom(&okno, format!("Biblioteka: {e:#}"));
+            powiadom(&okno, tf("Library: {}", &[&format!("{e:#}")]));
         }
     }
 }
@@ -401,7 +404,7 @@ fn nowe_zad(wpis: Wpis, tryb: Tryb, system: String, jezyk: String, katalog: Opti
         katalog,
         postep: Postep::default(),
         stan: StanZad::Oczekuje,
-        opis: "Oczekuje na swoją kolej…".into(),
+        opis: t("Waiting for its turn…").into(),
         ulamek: 0.0,
         calosc: 0,
         instalator,
@@ -453,7 +456,7 @@ async fn pracownik_kolejki(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny) {
             match s.kolejka.iter().position(|z| z.stan == StanZad::Oczekuje) {
                 Some(i) => {
                     s.kolejka[i].stan = StanZad::Pobiera;
-                    s.kolejka[i].opis = "Przygotowanie…".into();
+                    s.kolejka[i].opis = t("Preparing…").into();
                     Some(s.kolejka[i].clone())
                 }
                 None => {
@@ -492,10 +495,10 @@ async fn wykonaj_zadanie(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, z: Zad
                     z.calosc = c;
                     z.ulamek = (b as f32 / c as f32).min(1.0);
                     z.opis = if p2.wstrzymane() {
-                        format!("Wstrzymane – {} / {}", mb(b), mb(c))
+                        tf("Paused – {} / {}", &[&mb(b), &mb(c)])
                     } else {
                         let zostalo = if predkosc > 1.0 { ((c.saturating_sub(b)) as f64 / predkosc) as u64 } else { 0 };
-                        format!("{} / {} • {}/s • pozostało {}:{:02}", mb(b), mb(c), mb(predkosc as u64), zostalo / 60, zostalo % 60)
+                        tf("{} / {} • {}/s • {} left", &[&mb(b), &mb(c), &mb(predkosc as u64), &format!("{}:{:02}", zostalo / 60, zostalo % 60)])
                     };
                 });
                 w_interfejsie(&o2, &s2, |_| {});
@@ -515,14 +518,16 @@ async fn wykonaj_zadanie(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, z: Zad
         raport.abort();
         let anulowane = postep.anulowane();
         let opis = match &w {
-            Ok(p) => format!(
-                "Gotowe: {} plik(ów), MD5 sprawdzone: {}, w {}",
-                p.len(),
-                p.iter().filter(|x| x.md5.is_some()).count(),
-                p.first().and_then(|x| x.sciezka.parent()).map(|x| x.display().to_string()).unwrap_or_default()
+            Ok(p) => tf(
+                "Done: {} file(s), MD5 verified: {}, in {}",
+                &[
+                    &p.len(),
+                    &p.iter().filter(|x| x.md5.is_some()).count(),
+                    &p.first().and_then(|x| x.sciezka.parent()).map(|x| x.display().to_string()).unwrap_or_default(),
+                ],
             ),
-            Err(_) if anulowane => "Anulowano.".into(),
-            Err(e) => format!("Błąd: {e:#}"),
+            Err(_) if anulowane => t("Cancelled.").into(),
+            Err(e) => tf("Error: {}", &[&format!("{e:#}")]),
         };
         zmien_zad(&stan, &postep, |zz| {
             zz.stan = if w.is_ok() { StanZad::Gotowe } else if anulowane { StanZad::Anulowane } else { StanZad::Blad };
@@ -549,17 +554,17 @@ async fn wykonaj_zadanie(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, z: Zad
                 Err(e) => Err(e),
             }
         }
-        t => match wpis.instalacje.iter().find(|i| i.znacznik.system == z.system).or(wpis.instalacje.first()) {
-            Some(g) => instalacja::aktualizuj(&k, g, t, postep.clone(), plan).await,
-            None => Err(anyhow::anyhow!("gra nie jest zainstalowana")),
+        tryb => match wpis.instalacje.iter().find(|i| i.znacznik.system == z.system).or(wpis.instalacje.first()) {
+            Some(g) => instalacja::aktualizuj(&k, g, tryb, postep.clone(), plan).await,
+            None => Err(anyhow::anyhow!(t("the game is not installed"))),
         },
     };
     raport.abort();
     let anulowane = postep.anulowane();
     let opis = match &wynik {
-        Ok(w) => format!("Gotowe: {} {} ({}), {} plików, {}", w.tytul, w.wersja, w.system, w.pliki, mb(w.bajty)),
-        Err(_) if anulowane => "Anulowano – pobrane fragmenty zostały usunięte.".into(),
-        Err(e) => format!("Błąd: {e:#}"),
+        Ok(w) => tf("Done: {} {} ({}), {} files, {}", &[&w.tytul, &w.wersja, &w.system, &w.pliki, &mb(w.bajty)]),
+        Err(_) if anulowane => t("Cancelled – downloaded chunks were removed.").into(),
+        Err(e) => tf("Error: {}", &[&format!("{e:#}")]),
     };
     zmien_zad(&stan, &postep, |zz| {
         zz.stan = if wynik.is_ok() { StanZad::Gotowe } else if anulowane { StanZad::Anulowane } else { StanZad::Blad };
@@ -600,13 +605,13 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
     okno.set_sg_zrzuty(ModelRc::new(VecModel::from(Vec::<Image>::new())));
     okno.set_sg_dlc(ModelRc::new(VecModel::from(Vec::<DlcWiersz>::new())));
     let Some(k) = k.filter(|_| w.gog) else {
-        okno.set_sg_opis("Szczegóły są dostępne dla gier GOG po zalogowaniu.".into());
+        okno.set_sg_opis(t("Details are available for GOG games after signing in.").into());
         return;
     };
     okno.set_sg_ladowanie(true);
     let o = okno.as_weak();
     rt.spawn(async move {
-        let wynik = og_core::sklep::szczegoly(&k, &w.id, "pl-PL").await;
+        let wynik = og_core::sklep::szczegoly(&k, &w.id, jezyk::locale_gog()).await;
         // najpierw teksty, obrazy potem
         let s = match wynik {
             Ok(s) => s,
@@ -614,7 +619,7 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ok) = o.upgrade() {
                         ok.set_sg_ladowanie(false);
-                        ok.set_sg_opis(format!("Nie udało się wczytać strony gry: {e:#}").into());
+                        ok.set_sg_opis(tf("Could not load the game page: {}", &[&format!("{e:#}")]).into());
                     }
                 });
                 return;
@@ -627,15 +632,15 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
             ok.set_sg_ladowanie(false);
             let mut info = Vec::new();
             if let Some(d) = &s.data_wydania {
-                info.push(format!("Premiera {d}"));
+                info.push(tf("Released {}", &[d]));
             }
             if !s.producenci.is_empty() {
                 info.push(s.producenci.join(", "));
             }
             if let Some(w) = &s.wydawca {
-                info.push(format!("wydawca {w}"));
+                info.push(tf("publisher {}", &[w]));
             }
-            info.push("Własność w GOG • Bez DRM".into());
+            info.push(t("Owned on GOG • DRM-free").into());
             ok.set_sg_info(info.join("  •  ").into());
             ok.set_sg_opis(s.opis.into());
             ok.set_sg_cechy(s.cechy.into());
@@ -703,9 +708,19 @@ fn wczytaj_ustawienia(okno: &Okno) {
     okno.set_ust_obecnosc(u.obecnosc);
     okno.set_ust_zasobnik(u.zasobnik());
     okno.set_ust_katalog(instalacja::katalog_domyslny().map(|p| p.display().to_string()).unwrap_or_default().into());
-    let mut r: Vec<SharedString> = vec!["domyślny".into()];
+    let mut r: Vec<SharedString> = vec![t("default").into()];
     r.extend(u::wykryj_runnery().into_iter().map(|r| SharedString::from(r.nazwa)));
     okno.set_runnery(ModelRc::new(VecModel::from(r)));
+}
+
+/// Switches the interface language (Slint `@tr` texts and Rust texts).
+fn wybierz_jezyk(okno: &Okno, j: &str) {
+    jezyk::ustaw(j);
+    // "" selects the English source texts
+    if let Err(e) = slint::select_bundled_translation(if j == "en" { "" } else { j }) {
+        eprintln!("translation {j}: {e:?}");
+    }
+    okno.set_ust_jezyk_indeks(jezyk::JEZYKI.iter().position(|x| *x == j).unwrap_or(0) as i32);
 }
 
 fn szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, stan: &Wspolny, i: i32) {
@@ -713,12 +728,12 @@ fn szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, s
     // chmura: stan ostatniej synchronizacji
     let st = sciezki::dane().map(|d| d.join("chmura").join(format!("{}.json", w.id))).ok();
     let chm = match st.as_ref().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok()) {
-        Some(t) => format!(
-            "Ostatnia synchronizacja: {}",
-            chmura::iso_z_czasu(t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)).replace('T', " ").get(..16).unwrap_or("")
+        Some(c) => tf(
+            "Last sync: {}",
+            &[&chmura::iso_z_czasu(c.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)).replace('T', " ").get(..16).unwrap_or("").to_string()],
         ),
-        None if w.instalacje.iter().any(|i| i.znacznik.system == "windows") => "Synchronizacja przy najbliższym uruchomieniu gry.".into(),
-        None => "Nie synchronizowano.".into(),
+        None if w.instalacje.iter().any(|i| i.znacznik.system == "windows") => t("Syncs the next time you start the game.").into(),
+        None => t("Not synced.").into(),
     };
     okno.set_szczegoly_chmura(chm.into());
     okno.set_szczegoly_osiagniecia("…".into());
@@ -731,7 +746,7 @@ fn szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, s
     okno.set_systemy_wybranej(ModelRc::new(VecModel::from(systemy_dom)));
     okno.set_system_indeks(0);
     let Some(k) = k else {
-        okno.set_szczegoly_osiagniecia("Tryb offline.".into());
+        okno.set_szczegoly_osiagniecia(t("Offline mode.").into());
         return;
     };
     let o = okno.as_weak();
@@ -753,7 +768,7 @@ fn szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, s
         }
         // osiągnięcia
         let tekst = if !w.gog {
-            "Gra z innej platformy.".to_string()
+            t("A game from another platform.").to_string()
         } else {
             match instalacja::dane_klienta(&k, &w.id, System::Windows, None).await {
                 Ok((cid, _)) => {
@@ -762,16 +777,16 @@ fn szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, s
                         Ok(v) => {
                             let l = v["items"].as_array().cloned().unwrap_or_default();
                             if l.is_empty() {
-                                "Gra nie ma osiągnięć GOG.".into()
+                                t("The game has no GOG achievements.").into()
                             } else {
                                 let z = l.iter().filter(|a| a["date_unlocked"].is_string()).count();
                                 format!("{z} / {} ({:.0}%)", l.len(), z as f64 * 100.0 / l.len() as f64)
                             }
                         }
-                        Err(_) => "Brak danych.".into(),
+                        Err(_) => t("No data.").into(),
                     }
                 }
-                Err(_) => "Gra bez usług Galaxy.".into(),
+                Err(_) => t("The game does not use Galaxy services.").into(),
             }
         };
         let _ = s;
@@ -871,26 +886,26 @@ impl ksni::Tray for Zasobnik {
         use ksni::menu::StandardItem;
         vec![
             StandardItem {
-                label: "Pokaż OpenGalaxy".into(),
+                label: t("Show OpenGalaxy").into(),
                 activate: Box::new(|t: &mut Self| pokaz_okno(&t.okno, None)),
                 ..Default::default()
             }
             .into(),
             StandardItem {
-                label: "Biblioteka".into(),
+                label: t("Library").into(),
                 activate: Box::new(|t: &mut Self| pokaz_okno(&t.okno, Some(0))),
                 ..Default::default()
             }
             .into(),
             StandardItem {
-                label: "Pobieranie".into(),
+                label: t("Downloads").into(),
                 activate: Box::new(|t: &mut Self| pokaz_okno(&t.okno, Some(2))),
                 ..Default::default()
             }
             .into(),
             ksni::MenuItem::Separator,
             StandardItem {
-                label: "Zakończ".into(),
+                label: t("Quit").into(),
                 icon_name: "application-exit".into(),
                 activate: Box::new(|_: &mut Self| {
                     let _ = slint::invoke_from_event_loop(|| {
@@ -911,6 +926,10 @@ fn main() -> Result<()> {
     let stan: Wspolny = Arc::new(Mutex::new(Stan::default()));
     let klient: Rc<RefCell<Option<Arc<Klient>>>> = Rc::new(RefCell::new(None));
 
+    {
+        let j = jezyk::domyslny(sciezki::UstawieniaOgolne::wczytaj().jezyk_interfejsu.as_deref());
+        wybierz_jezyk(&okno, j);
+    }
     wczytaj_ustawienia(&okno);
     {
         let _w = h.enter();
@@ -922,19 +941,19 @@ fn main() -> Result<()> {
         okno.on_sprawdz_wersje(move || {
             let o = o.clone();
             if let Some(ok) = o.upgrade() {
-                ok.set_stan_wersji("Sprawdzam…".into());
+                ok.set_stan_wersji(t("Checking…").into());
             }
             h2.spawn(async move {
                 use og_core::samoaktualizacja as s;
                 let tekst = match Klient::nowy_http() {
                     Err(e) => format!("{e:#}"),
                     Ok(http) => match s::sprawdz(&http).await {
-                        Ok(None) => "Masz najnowszą wersję.".to_string(),
+                        Ok(None) => t("You have the latest version.").to_string(),
                         Ok(Some(w)) => match s::zainstaluj(&http, &w, None).await {
-                            Ok(_) => format!("Zainstalowano {} – uruchom OpenGalaxy ponownie.", w.wersja),
-                            Err(e) => format!("Wersja {} dostępna, instalacja nieudana: {e:#}", w.wersja),
+                            Ok(_) => tf("Installed {} – restart OpenGalaxy.", &[&w.wersja]),
+                            Err(e) => tf("Version {} is available, installation failed: {}", &[&w.wersja, &format!("{e:#}")]),
                         },
-                        Err(e) => format!("Nie udało się sprawdzić: {e:#}"),
+                        Err(e) => tf("Could not check: {}", &[&format!("{e:#}")]),
                     },
                 };
                 let _ = slint::invoke_from_event_loop(move || {
@@ -1012,7 +1031,7 @@ fn main() -> Result<()> {
                 }
                 Err(e) => {
                     if let Some(ok) = o.upgrade() {
-                        ok.set_komunikat_logowania(format!("Logowanie nieudane: {e:#}").into());
+                        ok.set_komunikat_logowania(tf("Sign-in failed: {}", &[&format!("{e:#}")]).into());
                     }
                 }
             }
@@ -1098,6 +1117,21 @@ fn main() -> Result<()> {
     }
     {
         let (o, st) = (okno.as_weak(), stan.clone());
+        okno.on_ustaw_jezyk(move |i| {
+            let Some(ok) = o.upgrade() else { return };
+            let j = jezyk::JEZYKI.get(i as usize).copied().unwrap_or("en");
+            let mut u = sciezki::UstawieniaOgolne::wczytaj();
+            u.jezyk_interfejsu = Some(j.to_string());
+            if let Err(e) = u.zapisz() {
+                powiadom(&o, tf("Settings: {}", &[&format!("{e:#}")]));
+            }
+            wybierz_jezyk(&ok, j);
+            wczytaj_ustawienia(&ok);
+            odswiez_widok(&ok, &st);
+        });
+    }
+    {
+        let (o, st) = (okno.as_weak(), stan.clone());
         okno.on_filtruj(move || {
             if let Some(ok) = o.upgrade() {
                 ok.set_wybrana(-1);
@@ -1132,14 +1166,14 @@ fn main() -> Result<()> {
         okno.on_graj(move |i| {
             let Some(w) = wpis_wybrany(&st, i) else { return };
             let Some(g) = w.instalacje.first() else {
-                powiadom(&o, format!("{} nie jest zainstalowana.", w.tytul));
+                powiadom(&o, tf("{} is not installed.", &[&w.tytul]));
                 return;
             };
             let mut c = std::process::Command::new(og_bin());
             c.args(["graj", &w.id, "--system", &g.znacznik.system]);
             match c.spawn() {
-                Ok(_) => powiadom(&o, format!("Uruchamiam {}…", w.tytul)),
-                Err(e) => powiadom(&o, format!("Nie można uruchomić og: {e}")),
+                Ok(_) => powiadom(&o, tf("Starting {}…", &[&w.tytul])),
+                Err(e) => powiadom(&o, tf("Cannot run og: {}", &[&e])),
             }
         });
     }
@@ -1147,11 +1181,11 @@ fn main() -> Result<()> {
         let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
         okno.on_zainstaluj(move |i, system| {
             let (Some(w), Some(k)) = (wpis_wybrany(&st, i), kl.borrow().clone()) else {
-                powiadom(&o, "Instalacja wymaga zalogowania.".into());
+                powiadom(&o, t("Installing requires signing in.").into());
                 return;
             };
             if !w.gog {
-                powiadom(&o, "To gra z innej platformy – instalacja tylko dla gier GOG.".into());
+                powiadom(&o, t("This game is from another platform – only GOG games can be installed.").into());
                 return;
             }
             do_kolejki(&h2, k, o.clone(), st.clone(), w, Tryb::Instalacja, system.to_string());
@@ -1169,8 +1203,8 @@ fn main() -> Result<()> {
                     match g {
                         Some(g) => match instalacja::dostepna_aktualizacja(&k, &g).await {
                             Ok(Some(_)) => do_kolejki(&h3, k, o2, st2, w2, Tryb::Aktualizacja, sys),
-                            Ok(None) => powiadom(&o2, format!("{} jest aktualna ({}).", w2.tytul, g.znacznik.wersja)),
-                            Err(e) => powiadom(&o2, format!("Aktualizacja: {e:#}")),
+                            Ok(None) => powiadom(&o2, tf("{} is up to date ({}).", &[&w2.tytul, &g.znacznik.wersja])),
+                            Err(e) => powiadom(&o2, tf("Update: {}", &[&format!("{e:#}")])),
                         },
                         None => {}
                     }
@@ -1190,12 +1224,12 @@ fn main() -> Result<()> {
                 Ok((n, zostalo)) => powiadom(
                     &o,
                     format!(
-                        "Odinstalowano {}: {n} plików{}",
-                        w.tytul,
-                        if zostalo.is_empty() { String::new() } else { format!(", zostało {} plików gry (zapisy)", zostalo.len()) }
+                        "{}{}",
+                        tf("Uninstalled {}: {} files", &[&w.tytul, &n]),
+                        if zostalo.is_empty() { String::new() } else { tf(", {} files created by the game remain (saves)", &[&zostalo.len()]) }
                     ),
                 ),
-                Err(e) => powiadom(&o, format!("Odinstalowanie: {e:#}")),
+                Err(e) => powiadom(&o, tf("Uninstall: {}", &[&format!("{e:#}")])),
             }
             h2.spawn(przeladuj(kl.borrow().clone(), o.clone(), st.clone()));
         });
@@ -1216,11 +1250,11 @@ fn main() -> Result<()> {
         okno.on_dlg_otworz(move |i, tylko_instalator| {
             let (Some(ok), Some(w)) = (o.upgrade(), wpis_wybrany(&st, i)) else { return };
             if !w.gog {
-                powiadom(&o, "To gra z innej platformy – instalacja tylko dla gier GOG.".into());
+                powiadom(&o, t("This game is from another platform – only GOG games can be installed.").into());
                 return;
             }
             let Some(k) = kl.borrow().clone() else {
-                powiadom(&o, "Instalacja wymaga zalogowania.".into());
+                powiadom(&o, t("Installing requires signing in.").into());
                 return;
             };
             ok.set_dlg_instalator(tylko_instalator);
@@ -1229,7 +1263,7 @@ fn main() -> Result<()> {
             ok.set_dlg_katalog(kat.map(|p| p.display().to_string()).unwrap_or_default().into());
             ok.set_dlg_systemy(ModelRc::new(VecModel::from(Vec::<SharedString>::new())));
             ok.set_dlg_jezyki(ModelRc::new(VecModel::from(Vec::<SharedString>::new())));
-            ok.set_dlg_info("Sprawdzam dostępne wersje…".into());
+            ok.set_dlg_info(t("Checking available versions…").into());
             ok.set_dlg_widoczny(true);
             let o2 = o.clone();
             h2.spawn(async move {
@@ -1238,22 +1272,22 @@ fn main() -> Result<()> {
                         let s = d.systemy_instalatorow();
                         let j = s.first().map(|x| d.jezyki_instalatorow(x)).unwrap_or_default();
                         let info = if s.is_empty() {
-                            "GOG nie udostępnia instalatorów offline tej gry.".to_string()
+                            t("GOG offers no offline installers for this game.").to_string()
                         } else {
-                            "Oficjalne instalatory GOG (np. setup_*.exe + .bin, .sh, .pkg), sprawdzane sumą MD5. Trafią do podkatalogu z tytułem gry.".to_string()
+                            t("Official GOG installers (e.g. setup_*.exe + .bin, .sh, .pkg), verified with MD5. They go to a subfolder named after the game.").to_string()
                         };
                         (s, info, j)
                     }
                     Ok(d) => {
                         let s: Vec<String> = d.systemy().iter().map(|x| x.cs().to_string()).collect();
-                        let info = if s.is_empty() { "Brak wersji do zainstalowania na Linuksie.".to_string() } else { "Linux – wersja natywna; windows – przez Wine/Proton; osx – tylko pliki.".to_string() };
+                        let info = if s.is_empty() { t("No version that can be installed on Linux.").to_string() } else { t("linux – native version; windows – via Wine/Proton; osx – files only.").to_string() };
                         let j = match s.first().map(|x| System::z_tekstu(x)) {
                             Some(Ok(sy)) => instalacja::jezyki(&k, &w.id, sy).await.unwrap_or_default(),
                             _ => vec![],
                         };
                         (s, info, j)
                     }
-                    Err(e) => (vec![], format!("Błąd: {e:#}"), vec![]),
+                    Err(e) => (vec![], tf("Error: {}", &[&format!("{e:#}")]), vec![]),
                 };
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ok) = o2.upgrade() {
@@ -1314,18 +1348,18 @@ fn main() -> Result<()> {
             let (Some(w), Some(k)) = (wpis_wybrany(&st, i), kl.borrow().clone()) else { return };
             let Some(g) = w.instalacje.iter().find(|g| g.znacznik.system == "windows").cloned() else { return };
             let o2 = o.clone();
-            powiadom(&o, format!("{}: synchronizuję zapisy…", w.tytul));
+            powiadom(&o, tf("{}: syncing saves…", &[&w.tytul]));
             h2.spawn(async move {
                 let wynik = async {
                     let (c, lok) = chmura::dla_gry(&k, &g).await?;
                     if lok.is_empty() {
-                        return Ok::<String, anyhow::Error>("gra nie ma zapisów w chmurze GOG".into());
+                        return Ok::<String, anyhow::Error>(t("the game has no GOG cloud saves").into());
                     }
                     let r = chmura::synchronizuj(&c, &g.znacznik.product_id, &lok, chmura::Tryb::Obie, false).await?;
-                    Ok(format!("wysłane {}, pobrane {}, konflikty {}, bez zmian {}", r.wyslane.len(), r.pobrane.len(), r.konflikty.len(), r.bez_zmian))
+                    Ok(tf("uploaded {}, downloaded {}, conflicts {}, unchanged {}", &[&r.wyslane.len(), &r.pobrane.len(), &r.konflikty.len(), &r.bez_zmian]))
                 }
                 .await;
-                powiadom(&o2, format!("{}: {}", w.tytul, wynik.unwrap_or_else(|e| format!("chmura: {e:#}"))));
+                powiadom(&o2, format!("{}: {}", w.tytul, wynik.unwrap_or_else(|e| tf("cloud: {}", &[&format!("{e:#}")]))));
             });
         });
     }
@@ -1411,7 +1445,7 @@ fn main() -> Result<()> {
             u.limit_pobierania_mb = mb;
             instalacja::ustaw_limit(u.limit_teraz() * 1024 * 1024);
             if let Err(e) = u.zapisz() {
-                powiadom(&o, format!("Ustawienia: {e:#}"));
+                powiadom(&o, tf("Settings: {}", &[&format!("{e:#}")]));
             }
         });
     }
@@ -1441,7 +1475,7 @@ fn main() -> Result<()> {
             };
             instalacja::ustaw_limit(u.limit_teraz() * 1024 * 1024);
             if let Err(e) = u.zapisz() {
-                powiadom(&o, format!("Ustawienia: {e:#}"));
+                powiadom(&o, tf("Settings: {}", &[&format!("{e:#}")]));
             }
         });
     }
@@ -1450,7 +1484,7 @@ fn main() -> Result<()> {
         okno.on_ustaw_runner(move |i, nazwa| {
             let Some(w) = wpis_wybrany(&st, i) else { return };
             let mut us = u::Ustawienia::wczytaj(&w.id);
-            us.runner = if nazwa == "domyślny" { None } else { Some(nazwa.to_string()) };
+            us.runner = if nazwa == t("default") { None } else { Some(nazwa.to_string()) };
             match us.zapisz(&w.id) {
                 Ok(()) => powiadom(&o, format!("{}: runner {}", w.tytul, nazwa)),
                 Err(e) => powiadom(&o, format!("{e:#}")),
@@ -1471,7 +1505,7 @@ fn main() -> Result<()> {
                     std::future::pending::<()>().await;
                     drop(uchwyt);
                 }
-                Err(e) => eprintln!("Zasobnik systemowy niedostępny: {e}"),
+                Err(e) => eprintln!("System tray unavailable: {e}"),
             }
         });
     }
