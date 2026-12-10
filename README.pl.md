@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-pl.png">
+    <img alt="OpenGalaxy – Klient GOG dla Linuksa" src="docs/logo-pl-jasne-tlo.png" width="520">
+  </picture>
+</p>
+
 # OpenGalaxy
 
 Natywny klient GOG dla Linuksa, odtworzony na podstawie analizy GOG Galaxy 2.1 – sam klient bez Wine, bez telemetrii.

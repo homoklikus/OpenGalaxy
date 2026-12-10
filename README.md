@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-en.png">
+    <img alt="OpenGalaxy – GOG Client for Linux" src="docs/logo-en-jasne-tlo.png" width="520">
+  </picture>
+</p>
+
 # OpenGalaxy
 
 A native Linux client for GOG, rebuilt from a clean-room analysis of GOG Galaxy 2.1 — no Wine for the client itself, no telemetry.
