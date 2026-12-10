@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 og-core = { path = "../og-core" }
 anyhow.workspace = true
+chrono.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 clap.workspace = true

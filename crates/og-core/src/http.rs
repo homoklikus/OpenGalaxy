@@ -113,6 +113,30 @@ impl Klient {
         bail!("POST {url}: autoryzacja nieudana")
     }
 
+    /// Dowolne zapytanie z autoryzacją (POST/DELETE…) z opcjonalnym ciałem JSON; zwraca odpowiedź JSON
+    /// (pustą wartość, gdy odpowiedź nie ma treści). Przy 401 jedno odświeżenie tokenu.
+    pub async fn zapytanie_json(&self, metoda: reqwest::Method, url: &str, cialo: Option<&serde_json::Value>) -> Result<serde_json::Value> {
+        let mut t = self.tokeny().await?;
+        for proba in 0..2 {
+            let mut z = self.http.request(metoda.clone(), url).bearer_auth(&t.access_token);
+            if let Some(c) = cialo {
+                z = z.json(c);
+            }
+            let r = z.send().await.with_context(|| format!("{metoda} {url}"))?;
+            let s = r.status();
+            if s == reqwest::StatusCode::UNAUTHORIZED && proba == 0 {
+                t = self.wymus_odswiezenie().await?;
+                continue;
+            }
+            let tekst = r.text().await.unwrap_or_default();
+            if !s.is_success() {
+                bail!("{metoda} {url}: HTTP {s} {}", tekst.chars().take(200).collect::<String>());
+            }
+            return Ok(serde_json::from_str(&tekst).unwrap_or(serde_json::Value::Null));
+        }
+        bail!("{metoda} {url}: autoryzacja nieudana")
+    }
+
     /// GET bez autoryzacji (usługi publiczne, np. gamesdb).
     pub async fn get_json_publiczny<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
         let r = self.http.get(url).send().await.with_context(|| format!("GET {url}"))?;

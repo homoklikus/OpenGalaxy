@@ -64,6 +64,17 @@ export struct ZnajomyWiersz {
     stan: string,
     gra: string,
     online: bool,
+    nieprzeczytane: int,
+    awatar: image,
+    ma-awatar: bool,
+}
+
+export struct WiadomoscCzatu {
+    tresc: string,
+    moja: bool,
+    czas: string,
+    nadawca: string,
+    nowy-dzien: string,
 }
 
 // ------------------------------------------------------------------ kafel i wiersz biblioteki
@@ -453,6 +464,13 @@ export component Okno inherits Window {
     in property <[Zadanie]> zadania;
     in property <[Zadanie]> ukonczone;
     in property <[ZnajomyWiersz]> znajomi;
+    in-out property <int> czat-znajomy: -1;
+    in property <[WiadomoscCzatu]> czat-wiadomosci;
+    in property <string> czat-stan;
+    in property <bool> czat-ladowanie;
+    in-out property <string> czat-tekst;
+    callback otworz-czat(int);
+    callback wyslij-wiadomosc(string);
     in property <[string]> zdarzenia;
     in property <string> powiadomienie;
     in property <string> komunikat-logowania;
@@ -1598,38 +1616,188 @@ Rectangle { horizontal-stretch: 1; }
                     }
                 }
 
-                // ========================== znajomi
+                // ========================== znajomi i czat
                 if root.strona == 3: HorizontalLayout {
                     horizontal-stretch: 1;
                     max-width: 100000px;
                     spacing: 16px;
+                    // lista znajomych
                     VerticalLayout {
-                        horizontal-stretch: 1;
+                        width: 300px;
                         spacing: 10px;
-                        alignment: start;
                         padding-top: 6px;
                         Text { text: @tr("Friends"); color: Paleta.tekst; font-size: 30px; font-weight: 700; }
-                        if root.znajomi.length == 0: Text { text: @tr("No friends yet."); color: Paleta.tekst-slaby; }
-                        for z in root.znajomi: Rectangle {
-                            height: 58px; border-radius: 10px; background: Paleta.karta; border-width: 1px; border-color: Paleta.ramka;
-                            HorizontalLayout {
-                                padding: 12px; spacing: 12px;
-                                Rectangle {
-                                    y: (parent.height - self.height) / 2;
-                                    width: 34px; height: 34px; border-radius: 17px; background: Paleta.akcent-tlo;
-                                    Ikona { source: Ikony.uzytkownik; width: 20px; height: 20px; }
-                                    Rectangle {
-                                        x: parent.width - 11px; y: parent.height - 11px; width: 12px; height: 12px; border-radius: 6px;
-                                        background: z.online ? Paleta.zielony : Paleta.tekst-ciemny; border-width: 2px; border-color: Paleta.karta;
+                        Rectangle {
+                            vertical-stretch: 1;
+                            border-radius: 12px;
+                            background: Paleta.karta;
+                            border-width: 1px;
+                            border-color: Paleta.ramka;
+                            if root.znajomi.length == 0: Text { text: @tr("No friends yet."); color: Paleta.tekst-slaby; }
+                            Flickable {
+                                width: 100%;
+                                height: 100%;
+                                content-height: lz.preferred-height;
+                                lz := VerticalLayout {
+                                    width: parent.width;
+                                    padding: 6px;
+                                    spacing: 2px;
+                                    for z[i] in root.znajomi: Rectangle {
+                                        height: 58px;
+                                        border-radius: 9px;
+                                        background: i == root.czat-znajomy ? Paleta.akcent-tlo : (tz.has-hover ? Paleta.przycisk : transparent);
+                                        border-width: i == root.czat-znajomy ? 1px : 0;
+                                        border-color: Paleta.akcent-ramka;
+                                        HorizontalLayout {
+                                            padding: 8px; spacing: 12px;
+                                            Rectangle {
+                                                y: (parent.height - self.height) / 2;
+                                                width: 38px; height: 38px; border-radius: 19px; background: Paleta.akcent-tlo;
+                                                Rectangle {
+                                                    border-radius: 19px; clip: true;
+                                                    if z.ma-awatar: Image { width: 100%; height: 100%; source: z.awatar; image-fit: cover; }
+                                                    if !z.ma-awatar: Ikona { source: Ikony.uzytkownik; width: 22px; height: 22px; }
+                                                }
+                                                Rectangle {
+                                                    x: parent.width - 12px; y: parent.height - 12px; width: 13px; height: 13px; border-radius: 6.5px;
+                                                    background: z.online ? Paleta.zielony : Paleta.tekst-ciemny; border-width: 2px; border-color: Paleta.karta;
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                spacing: 2px;
+                                                Text { text: z.nazwa; color: Paleta.tekst; font-weight: 600; overflow: elide; }
+                                                Text { text: z.gra != "" ? @tr("playing {}", z.gra) : z.stan; color: z.gra != "" ? Paleta.zielony : Paleta.tekst-slaby; font-size: 12px; overflow: elide; }
+                                            }
+                                            if z.nieprzeczytane > 0: Rectangle {
+                                                y: (parent.height - self.height) / 2;
+                                                width: max(22px, ln.preferred-width + 12px); height: 22px; border-radius: 11px;
+                                                background: Paleta.akcent;
+                                                ln := Text { text: z.nieprzeczytane; color: Paleta.tekst; font-size: 12px; font-weight: 700; }
+                                            }
+                                        }
+                                        tz := TouchArea { mouse-cursor: pointer; clicked => { root.otworz-czat(i); } }
                                     }
                                 }
-                                Text { text: z.nazwa; color: Paleta.tekst; font-weight: 600; vertical-alignment: center; }
-                                Text { text: z.gra != "" ? @tr("playing {}", z.gra) : z.stan; color: z.gra != "" ? Paleta.zielony : Paleta.tekst-slaby; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                             }
                         }
                     }
+                    // rozmowa
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        max-width: 100000px;
+                        border-radius: 12px;
+                        background: Paleta.karta;
+                        border-width: 1px;
+                        border-color: Paleta.ramka;
+                        if root.czat-znajomy < 0 || root.czat-znajomy >= root.znajomi.length: VerticalLayout {
+                            alignment: center;
+                            spacing: 10px;
+                            HorizontalLayout { alignment: center; Ikona { source: Ikony.znajomi; width: 54px; height: 54px; kolor: Paleta.tekst-ciemny; } }
+                            Text { text: @tr("Choose a friend to start chatting."); color: Paleta.tekst-slaby; horizontal-alignment: center; }
+                        }
+                        if root.czat-znajomy >= 0 && root.czat-znajomy < root.znajomi.length: VerticalLayout {
+                            property <ZnajomyWiersz> rozmowca: root.znajomi[root.czat-znajomy];
+                            property <length> wysokosc-wiadomosci: lw.preferred-height;
+                            changed wysokosc-wiadomosci => { wiad.content-y = min(0px, wiad.height - lw.preferred-height); }
+                            // nagłówek
+                            Rectangle {
+                                height: 66px;
+                                HorizontalLayout {
+                                    padding-left: 18px; padding-right: 18px; spacing: 12px;
+                                    Rectangle {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 40px; height: 40px; border-radius: 20px; clip: true; background: Paleta.akcent-tlo;
+                                        if rozmowca.ma-awatar: Image { width: 100%; height: 100%; source: rozmowca.awatar; image-fit: cover; }
+                                        if !rozmowca.ma-awatar: Ikona { source: Ikony.uzytkownik; width: 22px; height: 22px; }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        horizontal-stretch: 1;
+                                        Text { text: rozmowca.nazwa; color: Paleta.tekst; font-size: 18px; font-weight: 700; }
+                                        Text { text: rozmowca.gra != "" ? @tr("playing {}", rozmowca.gra) : rozmowca.stan; color: rozmowca.online ? Paleta.zielony : Paleta.tekst-slaby; font-size: 13px; }
+                                    }
+                                }
+                                Kreska { y: parent.height - 1px; width: parent.width; }
+                            }
+                            // wiadomości
+                            wiad := Flickable {
+                                vertical-stretch: 1;
+                                content-height: lw.preferred-height;
+                                lw := VerticalLayout {
+                                    width: parent.width;
+                                    padding: 18px;
+                                    spacing: 6px;
+                                    alignment: end;
+                                    if root.czat-ladowanie: Text { text: @tr("Loading messages…"); color: Paleta.tekst-slaby; horizontal-alignment: center; }
+                                    if !root.czat-ladowanie && root.czat-wiadomosci.length == 0: Text { text: @tr("No messages yet – say hello!"); color: Paleta.tekst-slaby; horizontal-alignment: center; }
+                                    for w in root.czat-wiadomosci: VerticalLayout {
+                                        spacing: 6px;
+                                        if w.nowy-dzien != "": Text { text: w.nowy-dzien; color: Paleta.tekst-ciemny; font-size: 12px; horizontal-alignment: center; }
+                                        HorizontalLayout {
+                                            if w.moja: Rectangle { horizontal-stretch: 1; }
+                                            Rectangle {
+                                                max-width: 560px;
+                                                horizontal-stretch: 0;
+                                                border-radius: 12px;
+                                                background: w.moja ? Paleta.akcent : Paleta.karta-jasna;
+                                                border-width: 1px;
+                                                border-color: w.moja ? Paleta.akcent-ramka : Paleta.ramka-jasna;
+                                                VerticalLayout {
+                                                    padding: 10px;
+                                                    padding-left: 14px;
+                                                    padding-right: 14px;
+                                                    spacing: 3px;
+                                                    Text { text: w.tresc; color: Paleta.tekst; font-size: 14px; wrap: word-wrap; }
+                                                    Text { text: w.czas; color: w.moja ? #dfe6ffaa : Paleta.tekst-ciemny; font-size: 11px; horizontal-alignment: right; }
+                                                }
+                                            }
+                                            if !w.moja: Rectangle { horizontal-stretch: 1; }
+                                        }
+                                    }
+                                }
+                            }
+                            if root.czat-stan != "": HorizontalLayout { padding-left: 18px; padding-right: 18px; Text { text: root.czat-stan; color: Paleta.pomaranczowy; font-size: 12px; wrap: word-wrap; } }
+                            // pole wiadomości
+                            Rectangle {
+                                height: 70px;
+                                Kreska { y: 0; width: parent.width; }
+                                HorizontalLayout {
+                                    padding: 14px; spacing: 10px;
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        border-radius: 9px;
+                                        background: Paleta.panel;
+                                        border-width: 1px;
+                                        border-color: pole.has-focus ? Paleta.akcent-ramka : Paleta.ramka-jasna;
+                                        pole := TextInput {
+                                            x: 14px; width: parent.width - 28px;
+                                            vertical-alignment: center;
+                                            color: Paleta.tekst;
+                                            font-size: 14px;
+                                            single-line: true;
+                                            text <=> root.czat-tekst;
+                                            accepted => { if root.czat-tekst != "" { root.wyslij-wiadomosc(root.czat-tekst); } }
+                                        }
+                                        if root.czat-tekst == "": Text { x: 14px; text: @tr("Write a message…"); color: Paleta.tekst-ciemny; vertical-alignment: center; }
+                                    }
+                                    Przycisk {
+                                        height: 42px;
+                                        glowny: true;
+                                        ma-ikone: true;
+                                        ikona: Ikony.dalej;
+                                        tekst: @tr("Send");
+                                        aktywny: root.czat-tekst != "";
+                                        klik => { root.wyslij-wiadomosc(root.czat-tekst); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // powiadomienia
                     Karta {
-                        width: 420px;
+                        width: 320px;
                         tytul: @tr("Live notifications");
                         ma-ikone: true;
                         ikona: Ikony.dzwonek;

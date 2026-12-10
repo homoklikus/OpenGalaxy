@@ -14,7 +14,7 @@ use std::time::Duration;
 use anyhow::Result;
 use og_core::instalacja::{self, Postep, System, Tryb};
 use og_core::uruchamianie::{self as u, Zainstalowana};
-use og_core::{Klient, Tokeny, biblioteka, chmura, konto, pusher, sciezki, spolecznosc};
+use og_core::{Klient, Tokeny, biblioteka, chmura, czat, konto, pusher, sciezki, spolecznosc};
 use jezyk::{t, tf};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 
@@ -60,6 +60,10 @@ struct Stan {
     tla: HashMap<String, PathBuf>,
     /// Gry w banerze „Polecane”.
     polecane: Vec<String>,
+    /// Znajomi w kolejności listy na stronie Znajomi.
+    znajomi: Vec<spolecznosc::Znajomy>,
+    /// Otwarta rozmowa: (id znajomego, id pokoju).
+    czat: Option<(String, String)>,
 }
 
 type Wspolny = Arc<Mutex<Stan>>;
@@ -1138,23 +1142,37 @@ fn szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, s
 
 fn znajomi_i_pusher(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny) {
     let (k2, o2) = (k.clone(), okno.clone());
+    let s2 = stan.clone();
     let odswiez_znajomych = move || {
-        let (k, o) = (k2.clone(), o2.clone());
+        let (k, o, st) = (k2.clone(), o2.clone(), s2.clone());
         async move {
             if let Ok(l) = spolecznosc::znajomi(&k).await {
                 let mut wiersze = Vec::new();
-                for z in l {
+                for z in &l {
                     let gra = match &z.obecnosc.gra {
                         Some(g) => spolecznosc::tytul_gry(&k, g).await.unwrap_or_else(|| g.clone()),
                         None => String::new(),
                     };
-                    wiersze.push((z.nazwa, z.obecnosc.stan.clone(), gra, z.obecnosc.stan != "offline"));
+                    let awatar = match &z.awatar {
+                        Some(a) => obraz_z_sieci(k.http(), &a.replace("{formatter}", "").replace("{ext}", "jpg")).await,
+                        None => None,
+                    };
+                    wiersze.push((z.nazwa.clone(), z.obecnosc.stan.clone(), gra, z.obecnosc.stan != "offline", z.nieprzeczytane, awatar));
                 }
+                st.lock().unwrap().znajomi = l;
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ok) = o.upgrade() {
                         let m: Vec<ZnajomyWiersz> = wiersze
                             .into_iter()
-                            .map(|(n, s, g, on)| ZnajomyWiersz { nazwa: n.into(), stan: s.into(), gra: g.into(), online: on })
+                            .map(|(n, s, g, on, nie, aw)| ZnajomyWiersz {
+                                nazwa: n.into(),
+                                stan: opis_stanu(&s).into(),
+                                gra: g.into(),
+                                online: on,
+                                nieprzeczytane: nie as i32,
+                                ma_awatar: aw.is_some(),
+                                awatar: obraz(&aw),
+                            })
                             .collect();
                         ok.set_znajomi(ModelRc::new(VecModel::from(m)));
                     }
@@ -1170,8 +1188,13 @@ fn znajomi_i_pusher(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno
             let mut do_odswiezenia = false;
             let _ = pusher::sluchaj(&k, pusher::TEMATY, |z| {
                 let opis = spolecznosc::opisz(&z);
-                if z.temat.starts_with("presence") || z.temat.starts_with("friends") {
+                if z.temat.starts_with("presence") || z.temat.starts_with("friends") || z.temat.starts_with("chat") {
                     do_odswiezenia = true;
+                }
+                if z.temat.starts_with("chat") {
+                    if let Some((_, pokoj)) = s.lock().unwrap().czat.clone() {
+                        tokio::spawn(wczytaj_rozmowe(k.clone(), o.clone(), s.clone(), pokoj, false));
+                    }
                 }
                 s.lock().unwrap().zdarzenia.push(opis.clone());
                 if z.temat.starts_with("friends") || z.temat == "chat" || z.temat == "user_notification" {
@@ -1188,6 +1211,71 @@ fn znajomi_i_pusher(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno
             tokio::time::sleep(Duration::from_secs(10)).await;
         }
     });
+}
+
+fn opis_stanu(s: &str) -> &'static str {
+    match s {
+        "online" => t("online"),
+        "away" => t("away"),
+        _ => t("offline"),
+    }
+}
+
+/// Wiadomości otwartej rozmowy; oznacza je jako przeczytane.
+async fn wczytaj_rozmowe(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, pokoj: String, pokaz_ladowanie: bool) {
+    if pokaz_ladowanie {
+        w_interfejsie(&okno, &stan, |o| o.set_czat_ladowanie(true));
+    }
+    let moj = k.tokeny().await.map(|t| t.user_id).unwrap_or_default();
+    let wynik = czat::wiadomosci(&k, &pokoj, None).await;
+    // rozmowa mogła się zmienić w międzyczasie
+    if stan.lock().unwrap().czat.as_ref().map(|c| &c.1) != Some(&pokoj) {
+        return;
+    }
+    match wynik {
+        Ok(l) => {
+            if let Some(ost) = l.last().filter(|w| w.od_id != moj) {
+                let _ = czat::przeczytane(&k, &pokoj, &ost.id).await;
+            }
+            let mut poprzedni_dzien = String::new();
+            let wiersze: Vec<(String, bool, String, String, String)> = l
+                .iter()
+                .map(|w| {
+                    let (dzien, godz) = czas_wiadomosci(w.data);
+                    let nowy = if dzien != poprzedni_dzien { dzien.clone() } else { String::new() };
+                    poprzedni_dzien = dzien;
+                    (w.tresc.clone(), w.od_id == moj, godz, w.od_nazwa.clone(), nowy)
+                })
+                .collect();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ok) = okno.upgrade() {
+                    let m: Vec<WiadomoscCzatu> = wiersze
+                        .into_iter()
+                        .map(|(t, moja, c, n, d)| WiadomoscCzatu { tresc: t.into(), moja, czas: c.into(), nadawca: n.into(), nowy_dzien: d.into() })
+                        .collect();
+                    ok.set_czat_wiadomosci(ModelRc::new(VecModel::from(m)));
+                    ok.set_czat_ladowanie(false);
+                    ok.set_czat_stan("".into());
+                }
+            });
+        }
+        Err(e) => w_interfejsie(&okno, &stan, move |o| {
+            o.set_czat_ladowanie(false);
+            o.set_czat_stan(tf("Chat: {}", &[&format!("{e:#}")]).into());
+        }),
+    }
+}
+
+/// („Dzisiaj” / data, godzina) z czasu wiadomości (sekundy od epoki).
+fn czas_wiadomosci(sek: i64) -> (String, String) {
+    use chrono::{Local, TimeZone};
+    match Local.timestamp_opt(sek, 0).single() {
+        Some(l) => {
+            let dzien = if l.date_naive() == Local::now().date_naive() { t("Today").to_string() } else { l.format("%Y-%m-%d").to_string() };
+            (dzien, l.format("%H:%M").to_string())
+        }
+        None => (String::new(), String::new()),
+    }
 }
 
 /// Ikona w zasobniku systemowym (StatusNotifierItem przez D-Bus – KDE, GNOME z rozszerzeniem AppIndicator).
@@ -1887,6 +1975,63 @@ fn main() -> Result<()> {
             }
         });
     }
+    {
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
+        okno.on_otworz_czat(move |i| {
+            let Some(k) = kl.borrow().clone() else { return };
+            let Some(z) = st.lock().unwrap().znajomi.get(i as usize).cloned() else { return };
+            if let Some(ok) = o.upgrade() {
+                ok.set_czat_znajomy(i);
+                ok.set_czat_wiadomosci(ModelRc::new(VecModel::from(Vec::<WiadomoscCzatu>::new())));
+                ok.set_czat_stan("".into());
+            }
+            let (o2, st2) = (o.clone(), st.clone());
+            h2.spawn(async move {
+                let pokoj = match z.pokoj.clone() {
+                    Some(p) => Ok(p),
+                    None => czat::pokoj_ze_znajomym(&k, &z.id, &z.nazwa).await,
+                };
+                match pokoj {
+                    Ok(p) => {
+                        st2.lock().unwrap().czat = Some((z.id.clone(), p.clone()));
+                        wczytaj_rozmowe(k.clone(), o2.clone(), st2.clone(), p, true).await;
+                        // licznik nieprzeczytanych na liście
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ok) = o2.upgrade() {
+                                let m = ok.get_znajomi();
+                                if let Some(mut w) = slint::Model::row_data(&m, i as usize) {
+                                    w.nieprzeczytane = 0;
+                                    slint::Model::set_row_data(&m, i as usize, w);
+                                }
+                            }
+                        });
+                    }
+                    Err(e) => w_interfejsie(&o2, &st2, move |ok| ok.set_czat_stan(tf("Chat: {}", &[&format!("{e:#}")]).into())),
+                }
+            });
+        });
+    }
+    {
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
+        okno.on_wyslij_wiadomosc(move |tekst| {
+            let tekst = tekst.trim().to_string();
+            let (Some(k), false) = (kl.borrow().clone(), tekst.is_empty()) else { return };
+            let Some((_, pokoj)) = st.lock().unwrap().czat.clone() else { return };
+            if let Some(ok) = o.upgrade() {
+                ok.set_czat_tekst("".into());
+            }
+            let (o2, st2) = (o.clone(), st.clone());
+            h2.spawn(async move {
+                match czat::wyslij(&k, &pokoj, &tekst).await {
+                    Ok(_) => wczytaj_rozmowe(k, o2, st2, pokoj, false).await,
+                    Err(e) => w_interfejsie(&o2, &st2, move |ok| {
+                        ok.set_czat_tekst(tekst.into());
+                        ok.set_czat_stan(tf("Message not sent: {}", &[&format!("{e:#}")]).into());
+                    }),
+                }
+            });
+        });
+    }
     okno.on_otworz_katalog(|k| {
         let p = PathBuf::from(k.as_str());
         let _ = std::fs::create_dir_all(&p);
@@ -2056,6 +2201,16 @@ fn main() -> Result<()> {
     }
     if let Some(z) = zrzut {
         // tryb zrzutu: bez zasobnika, po czasie strona/gra i render do PNG
+        if std::env::var_os("OPENGALAXY_ZRZUT_CZAT").is_some() {
+            // otwiera istniejącą rozmowę (bez tworzenia nowych pokojów)
+            let (o, st) = (okno.as_weak(), stan.clone());
+            slint::Timer::single_shot(z.czas.saturating_sub(Duration::from_secs(7)), move || {
+                let i = st.lock().unwrap().znajomi.iter().position(|z| z.pokoj.is_some());
+                if let (Some(ok), Some(i)) = (o.upgrade(), i) {
+                    ok.invoke_otworz_czat(i as i32);
+                }
+            });
+        }
         let o = okno.as_weak();
         slint::Timer::single_shot(z.czas.saturating_sub(Duration::from_secs(4)), move || {
             if let Some(ok) = o.upgrade() {

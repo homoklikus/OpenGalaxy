@@ -151,6 +151,14 @@ enum Polecenie {
     },
     /// Znajomi ze statusem (online, w grze).
     Znajomi,
+    /// Czat: bez argumentów lista rozmów; z nazwą znajomego ostatnie wiadomości.
+    Czat {
+        /// Nazwa (lub jej fragment) znajomego.
+        znajomy: Option<String>,
+        /// Wyślij tę wiadomość.
+        #[arg(long)]
+        wyslij: Option<String>,
+    },
     /// Powiadomienia konta i zaproszenia do znajomych.
     Powiadomienia,
     /// Słuchaj powiadomień na żywo (notifications-pusher) – Ctrl+C kończy.
@@ -292,6 +300,7 @@ async fn main() -> Result<()> {
         Polecenie::Prywatnosc { obecnosc, czas_gry, chmura } => prywatnosc(obecnosc, czas_gry, chmura),
         Polecenie::Osiagniecia { gra } => osiagniecia(&gra).await,
         Polecenie::Znajomi => znajomi().await,
+        Polecenie::Czat { znajomy, wyslij } => czat(znajomy, wyslij).await,
         Polecenie::Gra { gra, dziennik } => {
             let k = Klient::z_dysku()?;
             let (id, _) = id_gry(&k, &gra).await?;
@@ -1019,4 +1028,40 @@ async fn nasluchuj(surowe: bool) -> Result<()> {
         }
         tokio::time::sleep(std::time::Duration::from_secs(10)).await;
     }
+}
+
+async fn czat(znajomy: Option<String>, wyslij: Option<String>) -> Result<()> {
+    use og_core::{czat, spolecznosc};
+    let k = Klient::z_dysku()?;
+    let Some(nazwa) = znajomy else {
+        let p = czat::pokoje(&k).await?;
+        if p.is_empty() {
+            println!("Brak rozmów.");
+        }
+        for r in p {
+            println!("{:<24} nieprzeczytane: {:<3} ostatnio: {}", r.nazwa, r.nieprzeczytane, r.ostatnia_aktywnosc.get(..16).unwrap_or(""));
+        }
+        return Ok(());
+    };
+    let l = spolecznosc::znajomi(&k).await?;
+    let szukane = nazwa.to_lowercase();
+    let z = l
+        .iter()
+        .find(|z| z.nazwa.to_lowercase() == szukane)
+        .or_else(|| l.iter().find(|z| z.nazwa.to_lowercase().contains(&szukane)))
+        .ok_or_else(|| anyhow::anyhow!("nie ma znajomego „{nazwa}”"))?;
+    let pokoj = match &z.pokoj {
+        Some(p) => p.clone(),
+        None => czat::pokoj_ze_znajomym(&k, &z.id, &z.nazwa).await?,
+    };
+    if let Some(t) = wyslij {
+        czat::wyslij(&k, &pokoj, &t).await?;
+    }
+    let moj = k.tokeny().await?.user_id;
+    for w in czat::wiadomosci(&k, &pokoj, None).await? {
+        let kto = if w.od_id == moj { "ja" } else { w.od_nazwa.as_str() };
+        let kiedy = chrono::DateTime::from_timestamp(w.data, 0).map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
+        println!("[{kiedy}] {kto}: {}", w.tresc);
+    }
+    Ok(())
 }

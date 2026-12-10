@@ -23,6 +23,8 @@ pub struct Znajomy {
     pub nazwa: String,
     pub awatar: Option<String>,
     pub nieprzeczytane: u64,
+    /// Pokój czatu z tym znajomym (brak, jeśli jeszcze nie rozmawialiście).
+    pub pokoj: Option<String>,
     pub obecnosc: Obecnosc,
 }
 
@@ -70,6 +72,7 @@ pub async fn znajomi(k: &Klient) -> Result<Vec<Znajomy>> {
             nazwa: f["username"].as_str().unwrap_or("?").into(),
             awatar: f["images"]["medium"].as_str().map(String::from),
             nieprzeczytane: f["room"]["unread_messages_count"].as_u64().unwrap_or(0),
+            pokoj: f["room"]["id"].as_str().map(String::from).or_else(|| f["room"]["id"].as_u64().map(|x| x.to_string())),
             obecnosc: Obecnosc { stan: "offline".into(), ..Default::default() },
         })
         .collect();
@@ -107,8 +110,14 @@ pub async fn powiadomienia(k: &Klient) -> Result<Vec<Value>> {
 
 /// Tytuł gry po id produktu (publiczne api.gog.com), do opisu „gra w …”.
 pub async fn tytul_gry(k: &Klient, id: &str) -> Option<String> {
-    let v: Value = k.get_json_publiczny(&format!("https://api.gog.com/products/{id}")).await.ok()?;
-    v["title"].as_str().map(String::from)
+    if let Ok(v) = k.get_json_publiczny::<Value>(&format!("https://api.gog.com/products/{id}")).await {
+        if let Some(t) = v["title"].as_str() {
+            return Some(t.to_string());
+        }
+    }
+    // identyfikatory gier spoza sklepu (np. wydania GOTY) – nazwa z gamesdb
+    let v: Value = k.get_json_publiczny(&format!("https://gamesdb.gog.com/platforms/gog/external_releases/{id}")).await.ok()?;
+    v["title"]["*"].as_str().or(v["title"]["en-US"].as_str()).map(String::from)
 }
 
 /// Opis zdarzenia z pushera dla człowieka (do powiadomień w interfejsie i `og nasluchuj`).

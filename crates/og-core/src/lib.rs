@@ -5,6 +5,7 @@
 
 pub mod biblioteka;
 pub mod chmura;
+pub mod czat;
 pub mod gameplay;
 pub mod http;
 pub mod instalacja;

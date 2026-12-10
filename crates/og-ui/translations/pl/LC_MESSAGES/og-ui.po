@@ -107,6 +107,9 @@ msgstr "Karciane i planszowe"
 msgid "Changelog"
 msgstr "Dziennik zmian"
 
+msgid "Chat: {}"
+msgstr "Czat: {}"
+
 msgid "Check for a newer version"
 msgstr "Sprawdź, czy jest nowsza wersja"
 
@@ -121,6 +124,9 @@ msgstr "Sprawdzam dostępne wersje…"
 
 msgid "Checking…"
 msgstr "Sprawdzam…"
+
+msgid "Choose a friend to start chatting."
+msgstr "Wybierz znajomego, aby rozpocząć rozmowę."
 
 msgid "Clear list"
 msgstr "Wyczyść listę"
@@ -359,6 +365,9 @@ msgstr "Powiadomienia na żywo"
 msgid "Loading game page…"
 msgstr "Wczytuję stronę gry…"
 
+msgid "Loading messages…"
+msgstr "Wczytuję wiadomości…"
+
 msgid "MOBA"
 msgstr "MOBA"
 
@@ -373,6 +382,9 @@ msgstr "Zarządzaj kontem w GOG"
 
 msgid "Manage game downloads, updates and offline installers."
 msgstr "Zarządzaj pobieraniem gier, aktualizacjami i instalatorami offline."
+
+msgid "Message not sent: {}"
+msgstr "Nie wysłano wiadomości: {}"
 
 msgid "Music"
 msgstr "Muzyczne"
@@ -394,6 +406,9 @@ msgstr "Brak danych."
 
 msgid "No friends yet."
 msgstr "Nie masz jeszcze znajomych."
+
+msgid "No messages yet – say hello!"
+msgstr "Nie ma jeszcze wiadomości – przywitaj się!"
 
 msgid "No notifications."
 msgstr "Brak powiadomień."
@@ -599,6 +614,9 @@ msgstr "Zrzuty ekranu"
 msgid "Search games"
 msgstr "Szukaj gier"
 
+msgid "Send"
+msgstr "Wyślij"
+
 msgid "Settings"
 msgstr "Ustawienia"
 
@@ -719,6 +737,9 @@ msgstr "Gra nie ma DLC."
 msgid "This game is from another platform – only GOG games can be installed."
 msgstr "To gra z innej platformy – instalacja tylko dla gier GOG."
 
+msgid "Today"
+msgstr "Dzisiaj"
+
 msgid "Today at {}"
 msgstr "Dzisiaj o {}"
 
@@ -803,6 +824,9 @@ msgstr "Po uruchomieniu systemu"
 msgid "Where games go and how Windows games are run."
 msgstr "Gdzie trafiają gry i jak uruchamiane są gry z Windows."
 
+msgid "Write a message…"
+msgstr "Napisz wiadomość…"
+
 msgid "You have the latest version."
 msgstr "Masz najnowszą wersję."
 
@@ -824,6 +848,9 @@ msgstr "Twoja biblioteka"
 msgid "Yours forever"
 msgstr "Twoje na zawsze"
 
+msgid "away"
+msgstr "zaraz wracam"
+
 msgid "cloud: {}"
 msgstr "chmura: {}"
 
@@ -835,6 +862,12 @@ msgstr "linux – wersja natywna; windows – przez Wine/Proton; osx – tylko p
 
 msgid "no limit"
 msgstr "bez limitu"
+
+msgid "offline"
+msgstr "niedostępny"
+
+msgid "online"
+msgstr "dostępny"
 
 msgid "playing {}"
 msgstr "gra w {}"
