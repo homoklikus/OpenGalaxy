@@ -144,9 +144,9 @@
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Interfejs",
   "zakres": "natywny interfejs użytkownika",
-  "postep": 55,
+  "postep": 60,
   "stan": "w toku",
   "bramka": "Codzienne używanie bez oficjalnego klienta",
-  "gdzie": "Interfejs Slint (ccfe735, ./opengalaxy): logowanie, biblioteka 103 gier z okładkami i filtrami, panel gry (Graj, instalacja z wyborem systemu, sprawdź, aktualizuj, odinstaluj, runner, czas gry, chmura, osiągnięcia), pobieranie z postępem, znajomi z powiadomieniami na żywo, ustawienia prywatności. Brakuje: strony gry (DLC, opis, zrzuty), kolejki z pauzą, sklepu, czatu, zasobnika systemowego, aktualizacji z GitHuba."
+  "gdzie": "Interfejs Slint (./opengalaxy): logowanie, biblioteka z okładkami i filtrami, panel gry, pobieranie z postępem, znajomi na żywo, ustawienia prywatności, aktualizacje OpenGalaxy z wydań GitHub (acccad1). Repozytorium publiczne: github.com/homoklikus/OpenGalaxy (historia oczyszczona, hak prywatności przed commit/push). Brakuje: strony gry (DLC, opis, zrzuty), kolejki z pauzą, sklepu, czatu, zasobnika, workflow CI/wydań w repo."
  }
 ]
