@@ -11,6 +11,7 @@ pub mod instalacja;
 pub mod konto;
 pub mod peer;
 pub mod pusher;
+pub mod samoaktualizacja;
 pub mod sdk;
 pub mod spolecznosc;
 pub mod sciezki;

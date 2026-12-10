@@ -248,6 +248,9 @@ export component Okno inherits Window {
     callback odswiez();
     callback zapisz-ustawienia();
     callback ustaw-runner(int, string);
+    callback sprawdz-wersje();
+    in property <string> wersja;
+    in property <string> stan-wersji;
 
     if !root.zalogowany: EkranLogowania {
         kod <=> root.kod-logowania;
@@ -322,7 +325,7 @@ export component Okno inherits Window {
                         property <length> kh: 300px;
                         property <length> odstep: 14px;
                         property <int> kolumny: max(1, Math.floor((self.width + self.odstep) / (self.kw + self.odstep)));
-                        viewport-height: Math.ceil(root.gry.length / self.kolumny) * (self.kh + self.odstep);
+                        content-height: Math.ceil(root.gry.length / self.kolumny) * (self.kh + self.odstep);
                         for g[i] in root.gry: Kafel {
                             x: Math.mod(i, siatka.kolumny) * (siatka.kw + siatka.odstep);
                             y: Math.floor(i / siatka.kolumny) * (siatka.kh + siatka.odstep);
@@ -450,6 +453,18 @@ export component Okno inherits Window {
                         Text { text: "Instalacja gier"; color: Paleta.tekst; font-size: 18px; font-weight: 700; }
                         Pole { nazwa: "Domyślny katalog"; wartosc: root.ust-katalog; }
                         Pole { nazwa: "Wykryte runnery Wine/Proton"; wartosc: root.runnery.length; }
+                    }
+                }
+                Rectangle {
+                    background: Paleta.karta; border-radius: 12px; border-width: 1px; border-color: Paleta.ramka;
+                    VerticalLayout { padding: 18px; spacing: 10px;
+                        Text { text: "Informacje o aplikacji"; color: Paleta.tekst; font-size: 18px; font-weight: 700; }
+                        Pole { nazwa: "Wersja OpenGalaxy"; wartosc: root.wersja; }
+                        Pole { nazwa: "Aktualizacje"; wartosc: "wydania na GitHubie (homoklikus/OpenGalaxy)"; }
+                        HorizontalLayout { spacing: 12px; alignment: start;
+                            Przycisk { width: 220px; tekst: "Sprawdź aktualizacje"; klik => { root.sprawdz-wersje(); } }
+                            Text { text: root.stan-wersji; color: Paleta.tekst-slaby; vertical-alignment: center; }
+                        }
                     }
                 }
                 HorizontalLayout { alignment: start; Przycisk { width: 160px; tekst: "Wyloguj"; klik => { root.wyloguj(); } } }

@@ -141,6 +141,11 @@ enum Polecenie {
         #[arg(long)]
         surowe: bool,
     },
+    /// Wersja OpenGalaxy; z --aktualizuj pobiera najnowsze wydanie z GitHuba.
+    Wersja {
+        #[arg(long)]
+        aktualizuj: bool,
+    },
     /// Ustawienia prywatności: obecność („gra w…” u znajomych) i zgłaszanie czasu gry.
     Prywatnosc {
         /// Pokazywać znajomym, w co grasz: tak | nie.
@@ -219,6 +224,20 @@ async fn main() -> Result<()> {
         Polecenie::Prywatnosc { obecnosc, czas_gry, chmura } => prywatnosc(obecnosc, czas_gry, chmura),
         Polecenie::Osiagniecia { gra } => osiagniecia(&gra).await,
         Polecenie::Znajomi => znajomi().await,
+        Polecenie::Wersja { aktualizuj } => {
+            use og_core::samoaktualizacja as s;
+            let http = Klient::nowy_http()?;
+            println!("OpenGalaxy {}", s::wersja_biezaca());
+            match s::sprawdz(&http).await? {
+                None => println!("To najnowsza wersja ({}).", s::REPOZYTORIUM),
+                Some(w) if aktualizuj => {
+                    let p = s::zainstaluj(&http, &w, None).await?;
+                    println!("Zainstalowano {}: {}", w.wersja, p.iter().map(|x| x.display().to_string()).collect::<Vec<_>>().join(", "));
+                }
+                Some(w) => println!("Dostępna wersja {} – og wersja --aktualizuj ({})", w.wersja, w.strona),
+            }
+            Ok(())
+        }
         Polecenie::Powiadomienia => powiadomienia().await,
         Polecenie::Nasluchuj { surowe } => nasluchuj(surowe).await,
         Polecenie::Chmura { gra, pobierz, wyslij, sucho } => {

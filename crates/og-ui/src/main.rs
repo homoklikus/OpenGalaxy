@@ -479,6 +479,35 @@ fn main() -> Result<()> {
     let klient: Rc<RefCell<Option<Arc<Klient>>>> = Rc::new(RefCell::new(None));
 
     wczytaj_ustawienia(&okno);
+    okno.set_wersja(og_core::samoaktualizacja::wersja_biezaca().into());
+    {
+        let (o, h2) = (okno.as_weak(), h.clone());
+        okno.on_sprawdz_wersje(move || {
+            let o = o.clone();
+            if let Some(ok) = o.upgrade() {
+                ok.set_stan_wersji("Sprawdzam…".into());
+            }
+            h2.spawn(async move {
+                use og_core::samoaktualizacja as s;
+                let tekst = match Klient::nowy_http() {
+                    Err(e) => format!("{e:#}"),
+                    Ok(http) => match s::sprawdz(&http).await {
+                        Ok(None) => "Masz najnowszą wersję.".to_string(),
+                        Ok(Some(w)) => match s::zainstaluj(&http, &w, None).await {
+                            Ok(_) => format!("Zainstalowano {} – uruchom OpenGalaxy ponownie.", w.wersja),
+                            Err(e) => format!("Wersja {} dostępna, instalacja nieudana: {e:#}", w.wersja),
+                        },
+                        Err(e) => format!("Nie udało się sprawdzić: {e:#}"),
+                    },
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ok) = o.upgrade() {
+                        ok.set_stan_wersji(tekst.into());
+                    }
+                });
+            });
+        });
+    }
     let start = |okno: &Okno, k: Option<Arc<Klient>>| {
         okno.set_zalogowany(true);
         stan.lock().unwrap().offline = k.is_none();
