@@ -49,6 +49,18 @@ export struct Zadanie {
     gotowe: bool,
 }
 
+export struct ProduktKafel {
+    tytul: string,
+    okladka: image,
+    cena: string,
+    cena-bazowa: string,
+    znizka: string,
+    darmowa: bool,
+    posiadana: bool,
+    na-liscie: bool,
+    wkrotce: bool,
+}
+
 export struct DlcWiersz {
     tytul: string,
     posiadane: bool,
@@ -219,6 +231,60 @@ component Wiersz inherits Rectangle {
                 rozmiar-ikony: root.gra.zainstalowana ? 12px : 15px;
                 ikona: root.gra.zainstalowana ? Ikony.graj : Ikony.pobieranie;
                 klik => { root.akcja(); }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ kafel sklepu
+
+component KafelSklepu inherits Rectangle {
+    in property <ProduktKafel> p;
+    in property <bool> wybrany;
+    callback klik();
+    callback serce();
+    border-radius: 10px;
+    background: Paleta.karta;
+    border-width: wybrany ? 2px : 1px;
+    border-color: wybrany ? Paleta.akcent-jasny : (d.has-hover ? Paleta.ramka-jasna : Paleta.ramka);
+    clip: true;
+    property <length> wys-okladki: self.height - 70px;
+    d := TouchArea { mouse-cursor: pointer; clicked => { root.klik(); } }
+    Rectangle {
+        y: 0;
+        height: root.wys-okladki;
+        background: Paleta.karta-jasna;
+        Image { width: 100%; height: 100%; source: root.p.okladka; image-fit: cover; }
+    }
+    if root.p.posiadana: Rectangle {
+        x: 6px; y: 6px;
+        width: wl.preferred-width + 14px; height: 22px; border-radius: 6px;
+        background: #1e3b26ee; border-width: 1px; border-color: Paleta.zielony;
+        wl := Text { text: @tr("In library"); color: Paleta.zielony; font-size: 11px; font-weight: 600; }
+    }
+    if !root.p.posiadana: Rectangle {
+        x: parent.width - 34px; y: 6px; width: 28px; height: 28px; border-radius: 14px;
+        background: #0e1116bb;
+        Ikona { source: root.p.na-liscie ? Ikony.serce-pelne : Ikony.serce; width: 16px; height: 16px; kolor: root.p.na-liscie ? #ff6f7d : Paleta.tekst; }
+        TouchArea { mouse-cursor: pointer; clicked => { root.serce(); } }
+    }
+    VerticalLayout {
+        y: root.wys-okladki;
+        height: 70px;
+        padding: 10px;
+        spacing: 6px;
+        Text { text: root.p.tytul; color: Paleta.tekst; font-size: 13px; font-weight: 600; overflow: elide; }
+        HorizontalLayout {
+            spacing: 6px;
+            if root.p.znizka != "": Rectangle {
+                width: zn.preferred-width + 10px; height: 20px; border-radius: 5px; background: Paleta.akcent;
+                zn := Text { text: root.p.znizka; color: Paleta.tekst; font-size: 11px; font-weight: 700; }
+            }
+            if root.p.znizka != "": Text { text: root.p.cena-bazowa; color: Paleta.tekst-ciemny; font-size: 11px; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: root.p.wkrotce && root.p.cena == "" ? @tr("Coming soon") : root.p.darmowa ? @tr("Free") : root.p.cena;
+                color: Paleta.tekst; font-size: 13px; font-weight: 700; vertical-alignment: center;
             }
         }
     }
@@ -588,6 +654,39 @@ export component Okno inherits Window {
     in-out property <int> sg-zrzut: 0;
 
     in property <bool> jezyk-pl: true;
+    // sklep
+    in property <[ProduktKafel]> sklep-produkty;
+    in-out property <int> sklep-wybrany: -1;
+    in-out property <int> sklep-kolejnosc: 0;
+    in property <[string]> sklep-gatunki;
+    in-out property <int> sklep-gatunek: -1;
+    in property <bool> sklep-ladowanie;
+    in property <string> sklep-opis;
+    in property <bool> sklep-wiecej;
+    in property <string> sklep-blad;
+    in property <int> sklep-baner: -1;
+    in property <image> sklep-baner-tlo;
+    in property <image> sp-okladka;
+    in property <string> sp-tytul;
+    in property <string> sp-cena;
+    in property <string> sp-cena-bazowa;
+    in property <string> sp-znizka;
+    in property <bool> sp-darmowa;
+    in property <bool> sp-posiadana;
+    in property <bool> sp-na-liscie;
+    in property <string> sp-producent;
+    in property <string> sp-wydawca;
+    in property <string> sp-data;
+    in property <string> sp-systemy;
+    in property <string> sp-ocena;
+    in property <[string]> sp-gatunki;
+    in property <[string]> sp-cechy;
+    callback sklep-szukaj();
+    callback sklep-wybierz(int);
+    callback sklep-wczytaj-wiecej();
+    callback sklep-kup(int);
+    callback sklep-serce(int);
+    callback sklep-w-bibliotece(int);
     in property <bool> mozna-wstecz;
     in property <bool> mozna-dalej;
     callback zmiana-strony(int);
@@ -717,6 +816,11 @@ export component Okno inherits Window {
                     PrzyciskIkona { width: 40px; height: 40px; ikona: Ikony.wstecz; aktywny: root.mozna-wstecz; klik => { root.wstecz(); } }
                     PrzyciskIkona { width: 40px; height: 40px; ikona: Ikony.dalej; aktywny: root.mozna-dalej; klik => { root.dalej(); } }
                     Rectangle { horizontal-stretch: 1; min-width: 20px; }
+                    szukaj-sklep := Timer {
+                        interval: 450ms;
+                        running: false;
+                        triggered => { self.running = false; root.sklep-szukaj(); }
+                    }
                     // wyszukiwarka
                     Rectangle {
                         horizontal-stretch: 6;
@@ -741,8 +845,13 @@ export component Okno inherits Window {
                                     text <=> root.szukaj;
                                     single-line: true;
                                     edited => {
-                                        if root.strona != 0 && root.strona != 1 { root.strona = 0; }
-                                        root.filtruj();
+                                        if root.strona == 6 {
+                                            szukaj-sklep.running = false;
+                                            szukaj-sklep.running = true;
+                                        } else {
+                                            if root.strona != 0 && root.strona != 1 { root.strona = 0; }
+                                            root.filtruj();
+                                        }
                                     }
                                 }
                                 if root.szukaj == "": Text {
@@ -1279,15 +1388,203 @@ Rectangle { horizontal-stretch: 1; }
                     }
                 }
 
-                // ========================== sklep (bez makiety – na razie zapowiedź)
+                // ========================== sklep
                 if root.strona == 6: VerticalLayout {
                     horizontal-stretch: 1;
                     max-width: 100000px;
                     spacing: 12px;
-                    alignment: start;
-                    padding-top: 8px;
-                    Text { text: @tr("Store"); color: Paleta.tekst; font-size: 28px; font-weight: 700; }
-                    Text { text: @tr("The store is coming in one of the next versions. Game pages of owned games already show store details."); color: Paleta.tekst-slaby; wrap: word-wrap; }
+                    // baner promocji
+                    if root.sklep-baner >= 0 && root.sklep-baner < root.sklep-produkty.length && root.szukaj == "": Rectangle {
+                        height: 236px;
+                        border-radius: 14px;
+                        clip: true;
+                        background: Paleta.karta;
+                        border-width: 1px;
+                        border-color: Paleta.ramka;
+                        property <ProduktKafel> b: root.sklep-produkty[root.sklep-baner];
+                        Image { width: 100%; height: 100%; source: root.sklep-baner-tlo; image-fit: cover; }
+                        Rectangle { background: @linear-gradient(90deg, #0e1116f2 0%, #0e1116cc 40%, #0e111600 78%); }
+                        VerticalLayout {
+                            padding: 30px;
+                            padding-top: 26px;
+                            spacing: 12px;
+                            alignment: start;
+                            Rectangle {
+                                width: bz.preferred-width + 26px; height: 26px; border-radius: 13px;
+                                background: Paleta.akcent; border-width: 1px; border-color: Paleta.akcent-ramka;
+                                bz := Text { text: b.znizka != "" ? @tr("ON SALE") : @tr("TRENDING"); color: Paleta.tekst; font-size: 12px; font-weight: 700; }
+                            }
+                            Text { text: b.tytul; color: Paleta.tekst; font-size: 32px; font-weight: 700; overflow: elide; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                if b.znizka != "": Rectangle {
+                                    width: bzn.preferred-width + 14px; height: 30px; border-radius: 7px; background: Paleta.akcent;
+                                    bzn := Text { text: b.znizka; color: Paleta.tekst; font-size: 16px; font-weight: 700; }
+                                }
+                                if b.znizka != "": Text { text: b.cena-bazowa; color: Paleta.tekst-ciemny; font-size: 15px; vertical-alignment: center; }
+                                Text { text: b.darmowa ? @tr("Free") : b.cena; color: Paleta.tekst; font-size: 22px; font-weight: 700; vertical-alignment: center; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Przycisk {
+                                    height: 44px; glowny: true; ma-ikone: true; rozmiar-tekstu: 16px;
+                                    ikona: b.posiadana ? Ikony.biblioteka : Ikony.koszyk;
+                                    tekst: b.posiadana ? @tr("Show in library") : @tr("Buy on GOG");
+                                    klik => { if b.posiadana { root.sklep-w-bibliotece(root.sklep-baner); } else { root.sklep-kup(root.sklep-baner); } }
+                                }
+                                Przycisk { height: 44px; tekst: @tr("Details"); rozmiar-tekstu: 15px; klik => { root.sklep-wybrany = root.sklep-baner; root.sklep-wybierz(root.sklep-baner); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                    // nagłówek
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text { text: root.szukaj == "" ? @tr("GOG store") : @tr("Results for “{}”", root.szukaj); color: Paleta.tekst; font-size: 28px; font-weight: 700; overflow: elide; }
+                            Text { text: root.sklep-opis; color: Paleta.tekst-slaby; font-size: 14px; }
+                        }
+                    }
+                    // filtry
+                    Rectangle {
+                        height: 36px;
+                        Flickable {
+                            width: 100%;
+                            height: 100%;
+                            content-width: max(self.width, fs.preferred-width);
+                            interactive: fs.preferred-width > self.width;
+                            fs := HorizontalLayout {
+                                padding-left: 4px;
+                                spacing: 10px;
+                                for k[i] in [@tr("Trending"), @tr("Bestsellers"), @tr("On sale"), @tr("New releases")]: Chip {
+                                    tekst: k;
+                                    wybrany: root.sklep-kolejnosc == i;
+                                    klik => { root.sklep-kolejnosc = i; root.sklep-szukaj(); }
+                                }
+                                Rectangle { width: 1px; background: Paleta.ramka-jasna; }
+                                for g[i] in root.sklep-gatunki: Chip {
+                                    tekst: g;
+                                    wybrany: root.sklep-gatunek == i;
+                                    klik => { root.sklep-gatunek = root.sklep-gatunek == i ? -1 : i; root.sklep-szukaj(); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                    if root.sklep-blad != "": Text { text: root.sklep-blad; color: Paleta.pomaranczowy; wrap: word-wrap; }
+                    // siatka
+                    sklep-siatka := Flickable {
+                        vertical-stretch: 1;
+                        max-width: 100000px;
+                        property <length> odstep: 12px;
+                        property <int> kolumny: max(2, Math.floor((self.width - 4px + self.odstep) / (150px + self.odstep)));
+                        property <length> kw: (self.width - 6px - (self.kolumny - 1) * self.odstep) / self.kolumny;
+                        property <length> kh: self.kw * 1.33 + 70px;
+                        property <length> wiersze: Math.ceil(root.sklep-produkty.length / self.kolumny) * (self.kh + self.odstep);
+                        content-height: self.wiersze + (root.sklep-wiecej ? 64px : 8px);
+                        for p[i] in root.sklep-produkty: KafelSklepu {
+                            x: 2px + Math.mod(i, sklep-siatka.kolumny) * (sklep-siatka.kw + sklep-siatka.odstep);
+                            y: 2px + Math.floor(i / sklep-siatka.kolumny) * (sklep-siatka.kh + sklep-siatka.odstep);
+                            width: sklep-siatka.kw;
+                            height: sklep-siatka.kh;
+                            p: p;
+                            wybrany: i == root.sklep-wybrany;
+                            klik => { root.sklep-wybrany = i; root.sklep-wybierz(i); }
+                            serce => { root.sklep-serce(i); }
+                        }
+                        if root.sklep-wiecej: Przycisk {
+                            x: (parent.width - self.width) / 2;
+                            y: sklep-siatka.wiersze + 8px;
+                            width: 220px;
+                            tekst: root.sklep-ladowanie ? @tr("Loading…") : @tr("Load more");
+                            aktywny: !root.sklep-ladowanie;
+                            klik => { root.sklep-wczytaj-wiecej(); }
+                        }
+                        if root.sklep-ladowanie && root.sklep-produkty.length == 0: Text {
+                            width: parent.width; y: 40px;
+                            text: @tr("Loading the store…"); color: Paleta.tekst-slaby; horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                // prawy panel sklepu
+                if root.strona == 6 && root.sklep-wybrany >= 0 && root.sklep-wybrany < root.sklep-produkty.length: Rectangle {
+                    width: 330px;
+                    background: Paleta.panel;
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: Paleta.ramka;
+                    Flickable {
+                        width: 100%;
+                        height: 100%;
+                        content-height: ps.preferred-height;
+                        ps := VerticalLayout {
+                            width: parent.width;
+                            padding: 12px;
+                            padding-top: 14px;
+                            spacing: 10px;
+                            alignment: start;
+                            Rectangle {
+                                height: 170px;
+                                border-radius: 10px;
+                                clip: true;
+                                background: Paleta.karta-jasna;
+                                Image { width: 100%; height: 100%; source: root.sp-okladka; image-fit: cover; }
+                            }
+                            Text { text: root.sp-tytul; color: Paleta.tekst; font-size: 22px; font-weight: 700; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                if root.sp-znizka != "": Rectangle {
+                                    width: spz.preferred-width + 14px; height: 28px; border-radius: 7px; background: Paleta.akcent;
+                                    spz := Text { text: root.sp-znizka; color: Paleta.tekst; font-size: 15px; font-weight: 700; }
+                                }
+                                if root.sp-znizka != "": Text { text: root.sp-cena-bazowa; color: Paleta.tekst-ciemny; font-size: 14px; vertical-alignment: center; }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text { text: root.sp-darmowa ? @tr("Free") : root.sp-cena; color: Paleta.tekst; font-size: 22px; font-weight: 700; vertical-alignment: center; }
+                            }
+                            Przycisk {
+                                height: 46px; glowny: true; ma-ikone: true; rozmiar-tekstu: 17px;
+                                ikona: root.sp-posiadana ? Ikony.biblioteka : Ikony.koszyk;
+                                tekst: root.sp-posiadana ? @tr("Show in library") : root.sp-darmowa ? @tr("Get it on GOG") : @tr("Buy on GOG");
+                                klik => { if root.sp-posiadana { root.sklep-w-bibliotece(root.sklep-wybrany); } else { root.sklep-kup(root.sklep-wybrany); } }
+                            }
+                            Przycisk {
+                                ma-ikone: true;
+                                ikona: root.sp-na-liscie ? Ikony.serce-pelne : Ikony.serce;
+                                tekst: root.sp-na-liscie ? @tr("On your wishlist") : @tr("Add to wishlist");
+                                aktywny: !root.sp-posiadana;
+                                klik => { root.sklep-serce(root.sklep-wybrany); }
+                            }
+                            Text { text: @tr("Purchases are completed on gog.com in your browser."); color: Paleta.tekst-ciemny; font-size: 12px; wrap: word-wrap; }
+                            Kreska { }
+                            Pole { nazwa: @tr("Developer"); wartosc: root.sp-producent; szerokosc-nazwy: 120px; }
+                            Pole { nazwa: @tr("Publisher"); wartosc: root.sp-wydawca; szerokosc-nazwy: 120px; }
+                            Pole { nazwa: @tr("Release date"); wartosc: root.sp-data; szerokosc-nazwy: 120px; }
+                            Pole { nazwa: @tr("Systems"); wartosc: root.sp-systemy; szerokosc-nazwy: 120px; }
+                            Pole { nazwa: @tr("User rating"); wartosc: root.sp-ocena; szerokosc-nazwy: 120px; }
+                            Kreska { }
+                            if root.sp-gatunki.length > 0: Text { text: @tr("Genres and tags"); color: Paleta.tekst; font-size: 16px; font-weight: 700; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                for t in root.sp-gatunki: Rectangle {
+                                    height: 26px; width: sg2.preferred-width + 20px; border-radius: 13px;
+                                    background: Paleta.przycisk; border-width: 1px; border-color: Paleta.ramka-jasna;
+                                    sg2 := Text { text: t; color: Paleta.tekst; font-size: 11px; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            if root.sp-cechy.length > 0: Text { text: @tr("Features"); color: Paleta.tekst; font-size: 16px; font-weight: 700; }
+                            for c in root.sp-cechy: HorizontalLayout {
+                                spacing: 8px;
+                                Ikona { y: (parent.height - self.height) / 2; source: Ikony.check; width: 14px; height: 14px; kolor: Paleta.zielony; }
+                                Text { text: c; color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
+                            }
+                        }
+                    }
                 }
 
                 // ========================== pobieranie

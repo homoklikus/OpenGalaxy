@@ -14,7 +14,7 @@ use std::time::Duration;
 use anyhow::Result;
 use og_core::instalacja::{self, Postep, System, Tryb};
 use og_core::uruchamianie::{self as u, Zainstalowana};
-use og_core::{Klient, Tokeny, biblioteka, chmura, czat, konto, pusher, sciezki, spolecznosc};
+use og_core::{Klient, Tokeny, biblioteka, chmura, czat, konto, pusher, sciezki, sklep, spolecznosc};
 use jezyk::{t, tf};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 
@@ -64,6 +64,23 @@ struct Stan {
     znajomi: Vec<spolecznosc::Znajomy>,
     /// Otwarta rozmowa: (id znajomego, id pokoju).
     czat: Option<(String, String)>,
+    sklep: Sklep,
+}
+
+/// Stan strony sklepu.
+#[derive(Default)]
+struct Sklep {
+    produkty: Vec<sklep::ProduktSklepu>,
+    strona: u32,
+    stron: u32,
+    wszystkich: u64,
+    gatunki: Vec<(String, String)>,
+    lista_zyczen: std::collections::HashSet<String>,
+    posiadane: std::collections::HashSet<String>,
+    okladki: HashMap<String, PathBuf>,
+    kraj_waluta: Option<(String, String)>,
+    /// Numer zapytania – odpowiedzi starszych zapytań są pomijane.
+    pokolenie: u64,
 }
 
 type Wspolny = Arc<Mutex<Stan>>;
@@ -1346,6 +1363,203 @@ fn czas_wiadomosci(sek: i64) -> (String, String) {
     }
 }
 
+/// Kafle sklepu z bieżącego stanu (wątek interfejsu).
+fn sklep_widok(okno: &Okno, stan: &Wspolny) {
+    let s = stan.lock().unwrap();
+    let sk = &s.sklep;
+    let m: Vec<ProduktKafel> = sk
+        .produkty
+        .iter()
+        .map(|p| ProduktKafel {
+            tytul: p.tytul.clone().into(),
+            okladka: obraz(&sk.okladki.get(&p.id).cloned()),
+            cena: p.cena.clone().into(),
+            cena_bazowa: p.cena_bazowa.clone().into(),
+            znizka: p.znizka.clone().into(),
+            darmowa: p.darmowa,
+            posiadana: sk.posiadane.contains(&p.id),
+            na_liscie: sk.lista_zyczen.contains(&p.id),
+            wkrotce: p.wkrotce,
+        })
+        .collect();
+    okno.set_sklep_produkty(ModelRc::new(VecModel::from(m)));
+    okno.set_sklep_opis(tf("{} games", &[&sk.wszystkich]).into());
+    okno.set_sklep_wiecej(sk.strona < sk.stron);
+    let g: Vec<SharedString> = sk.gatunki.iter().map(|g| g.1.clone().into()).collect();
+    okno.set_sklep_gatunki(ModelRc::new(VecModel::from(g)));
+    // baner: pierwsza przeceniona gra z tłem, inaczej pierwsza na liście
+    let baner = sk.produkty.iter().position(|p| !p.znizka.is_empty() && sk.okladki.contains_key(&format!("tlo:{}", p.id)));
+    let baner = baner.or_else(|| sk.produkty.iter().position(|p| sk.okladki.contains_key(&format!("tlo:{}", p.id))));
+    okno.set_sklep_baner(baner.map(|b| b as i32).unwrap_or(-1));
+    if let Some(b) = baner {
+        okno.set_sklep_baner_tlo(obraz(&sk.okladki.get(&format!("tlo:{}", sk.produkty[b].id)).cloned()));
+    }
+    let w = okno.get_sklep_wybrany();
+    if w >= 0 {
+        if let Some(p) = sk.produkty.get(w as usize) {
+            okno.set_sp_posiadana(sk.posiadane.contains(&p.id));
+            okno.set_sp_na_liscie(sk.lista_zyczen.contains(&p.id));
+        }
+    }
+}
+
+/// Wczytuje stronę katalogu (od nowa albo kolejną) i okładki.
+fn sklep_wczytaj(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan: &Wspolny, od_nowa: bool) {
+    let gatunek = {
+        let s = stan.lock().unwrap();
+        usize::try_from(okno.get_sklep_gatunek()).ok().and_then(|i| s.sklep.gatunki.get(i)).map(|g| g.0.clone()).unwrap_or_default()
+    };
+    let kolejnosc = match okno.get_sklep_kolejnosc() {
+        1 => sklep::Kolejnosc::Bestsellery,
+        2 => sklep::Kolejnosc::Promocje,
+        3 => sklep::Kolejnosc::Nowosci,
+        _ => sklep::Kolejnosc::NaCzasie,
+    };
+    let fraza = okno.get_szukaj().to_string();
+    let (strona, pokolenie) = {
+        let mut s = stan.lock().unwrap();
+        s.sklep.pokolenie += 1;
+        (if od_nowa { 1 } else { s.sklep.strona + 1 }, s.sklep.pokolenie)
+    };
+    if od_nowa {
+        okno.set_sklep_wybrany(-1);
+        okno.set_sklep_produkty(ModelRc::new(VecModel::from(Vec::<ProduktKafel>::new())));
+    }
+    okno.set_sklep_ladowanie(true);
+    okno.set_sklep_blad("".into());
+    let (o, st) = (okno.as_weak(), stan.clone());
+    rt.spawn(async move {
+        // kraj i waluta konta, posiadane gry, lista życzeń – raz na sesję
+        let kw = st.lock().unwrap().sklep.kraj_waluta.clone();
+        let kw = match kw {
+            Some(x) => x,
+            None => {
+                let x = sklep::kraj_i_waluta(&k).await.unwrap_or_else(|_| ("US".into(), "USD".into()));
+                let pos = sklep::posiadane(&k).await.unwrap_or_default();
+                let lz = sklep::lista_zyczen(&k).await.unwrap_or_default();
+                let mut s = st.lock().unwrap();
+                s.sklep.posiadane = pos;
+                s.sklep.lista_zyczen = lz;
+                s.sklep.kraj_waluta = Some(x.clone());
+                x
+            }
+        };
+        let z = sklep::ZapytanieKatalogu { fraza, kolejnosc, gatunek, strona, kraj: kw.0, waluta: kw.1, jezyk: jezyk::locale_gog().into() };
+        let wynik = sklep::katalog(&k, &z).await;
+        {
+            let mut s = st.lock().unwrap();
+            if s.sklep.pokolenie != pokolenie {
+                return;
+            }
+            match &wynik {
+                Ok(w) => {
+                    if od_nowa {
+                        s.sklep.produkty.clear();
+                    }
+                    s.sklep.produkty.extend(w.produkty.iter().cloned());
+                    s.sklep.strona = strona;
+                    s.sklep.stron = w.stron;
+                    s.sklep.wszystkich = w.wszystkich;
+                    if !w.gatunki.is_empty() && s.sklep.gatunki.is_empty() {
+                        s.sklep.gatunki = w.gatunki.clone();
+                    }
+                }
+                Err(_) => {}
+            }
+        }
+        let blad = wynik.as_ref().err().map(|e| tf("Store: {}", &[&format!("{e:#}")]));
+        let (o2, st2) = (o.clone(), st.clone());
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ok) = o2.upgrade() {
+                ok.set_sklep_ladowanie(false);
+                if let Some(b) = blad {
+                    ok.set_sklep_blad(b.into());
+                }
+                sklep_widok(&ok, &st2);
+            }
+        });
+        // okładki i tła (pierwsze kilka), z odświeżaniem co kilka sztuk
+        let Ok(w) = wynik else { return };
+        use futures::StreamExt;
+        let mut zadania: Vec<(String, String)> = w.produkty.iter().filter_map(|p| Some((p.id.clone(), p.okladka.clone()?))).collect();
+        if od_nowa {
+            zadania.extend(w.produkty.iter().take(6).filter_map(|p| Some((format!("tlo:{}", p.id), p.tlo.clone()?))));
+        }
+        let mut strumien = futures::stream::iter(zadania)
+            .map(|(klucz, url)| {
+                let k = k.clone();
+                async move { (klucz, obraz_z_sieci(k.http(), &url).await) }
+            })
+            .buffer_unordered(8);
+        let mut n = 0;
+        while let Some((klucz, plik)) = strumien.next().await {
+            if let Some(p) = plik {
+                let mut s = st.lock().unwrap();
+                if s.sklep.pokolenie != pokolenie {
+                    return;
+                }
+                s.sklep.okladki.insert(klucz, p);
+            }
+            n += 1;
+            if n % 8 == 0 {
+                let (o3, st3) = (o.clone(), st.clone());
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ok) = o3.upgrade() {
+                        sklep_widok(&ok, &st3);
+                    }
+                });
+            }
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ok) = o.upgrade() {
+                sklep_widok(&ok, &st);
+            }
+        });
+    });
+}
+
+/// Szczegóły wybranego produktu w prawym panelu sklepu.
+fn sklep_szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, stan: &Wspolny, i: i32) {
+    let p = {
+        let s = stan.lock().unwrap();
+        let Some(p) = s.sklep.produkty.get(i as usize).cloned() else { return };
+        okno.set_sp_posiadana(s.sklep.posiadane.contains(&p.id));
+        okno.set_sp_na_liscie(s.sklep.lista_zyczen.contains(&p.id));
+        okno.set_sp_okladka(obraz(&s.sklep.okladki.get(&format!("poz:{}", p.id)).or(s.sklep.okladki.get(&p.id)).cloned()));
+        p
+    };
+    let lub = |v: &[String]| if v.is_empty() { "—".to_string() } else { v.join(", ") };
+    okno.set_sp_tytul(p.tytul.clone().into());
+    okno.set_sp_cena(p.cena.clone().into());
+    okno.set_sp_cena_bazowa(p.cena_bazowa.clone().into());
+    okno.set_sp_znizka(p.znizka.clone().into());
+    okno.set_sp_darmowa(p.darmowa);
+    okno.set_sp_producent(lub(&p.producenci).into());
+    okno.set_sp_wydawca(lub(&p.wydawcy).into());
+    okno.set_sp_data(if p.data_wydania.is_empty() { "—".into() } else { p.data_wydania.clone().into() });
+    okno.set_sp_systemy(lub(&p.systemy).into());
+    okno.set_sp_ocena(p.ocena.map(|o| tf("{} / 5 ({} reviews)", &[&format!("{o:.1}"), &p.ocen])).unwrap_or_else(|| "—".into()).into());
+    let mut g: Vec<SharedString> = p.gatunki.iter().chain(p.tagi.iter()).take(6).map(SharedString::from).collect();
+    g.dedup();
+    okno.set_sp_gatunki(ModelRc::new(VecModel::from(g)));
+    okno.set_sp_cechy(ModelRc::new(VecModel::from(p.cechy.iter().map(SharedString::from).collect::<Vec<_>>())));
+    // pozioma okładka w lepszej jakości
+    let (Some(k), Some(url)) = (k, p.okladka_pozioma.clone()) else { return };
+    let (o, st, id) = (okno.as_weak(), stan.clone(), p.id.clone());
+    rt.spawn(async move {
+        if let Some(plik) = obraz_z_sieci(k.http(), &url).await {
+            st.lock().unwrap().sklep.okladki.insert(format!("poz:{id}"), plik.clone());
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ok) = o.upgrade() {
+                    if ok.get_sklep_wybrany() == i {
+                        ok.set_sp_okladka(obraz(&Some(plik)));
+                    }
+                }
+            });
+        }
+    });
+}
+
 /// Ikona w zasobniku systemowym (StatusNotifierItem przez D-Bus – KDE, GNOME z rozszerzeniem AppIndicator).
 struct Zasobnik {
     okno: Weak<Okno>,
@@ -1660,6 +1874,9 @@ fn main() -> Result<()> {
             let (o, h) = (okno.as_weak(), historia.clone());
             okno.on_zmiana_strony(move |strona| {
                 let Some(ok) = o.upgrade() else { return };
+                if strona == 6 && slint::Model::row_count(&ok.get_sklep_produkty()) == 0 {
+                    ok.invoke_sklep_szukaj();
+                }
                 let mut h = h.borrow_mut();
                 if h.0.get(h.1).is_some_and(|x| x.0 == strona) {
                     // przejście z historii (wstecz/dalej) – nie zapisujemy ponownie
@@ -2098,6 +2315,95 @@ fn main() -> Result<()> {
                     }),
                 }
             });
+        });
+    }
+    {
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
+        okno.on_sklep_szukaj(move || {
+            let (Some(ok), Some(k)) = (o.upgrade(), kl.borrow().clone()) else {
+                if let Some(ok) = o.upgrade() {
+                    ok.set_sklep_blad(t("The store needs you to be signed in.").into());
+                }
+                return;
+            };
+            sklep_wczytaj(&h2, k, &ok, &st, true);
+        });
+    }
+    {
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
+        okno.on_sklep_wczytaj_wiecej(move || {
+            if let (Some(ok), Some(k)) = (o.upgrade(), kl.borrow().clone()) {
+                sklep_wczytaj(&h2, k, &ok, &st, false);
+            }
+        });
+    }
+    {
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
+        okno.on_sklep_wybierz(move |i| {
+            if let Some(ok) = o.upgrade() {
+                sklep_szczegoly(&h2, kl.borrow().clone(), &ok, &st, i);
+            }
+        });
+    }
+    {
+        let st = stan.clone();
+        okno.on_sklep_kup(move |i| {
+            if let Some(p) = st.lock().unwrap().sklep.produkty.get(i as usize) {
+                let _ = std::process::Command::new("xdg-open").arg(&p.link).spawn();
+            }
+        });
+    }
+    {
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
+        okno.on_sklep_serce(move |i| {
+            let Some(k) = kl.borrow().clone() else { return };
+            let Some((id, dodaj)) = ({
+                let s = st.lock().unwrap();
+                s.sklep.produkty.get(i as usize).map(|p| (p.id.clone(), !s.sklep.lista_zyczen.contains(&p.id)))
+            }) else {
+                return;
+            };
+            let (o2, st2) = (o.clone(), st.clone());
+            h2.spawn(async move {
+                match sklep::ustaw_na_liscie_zyczen(&k, &id, dodaj).await {
+                    Ok(()) => {
+                        {
+                            let mut s = st2.lock().unwrap();
+                            if dodaj {
+                                s.sklep.lista_zyczen.insert(id);
+                            } else {
+                                s.sklep.lista_zyczen.remove(&id);
+                            }
+                        }
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ok) = o2.upgrade() {
+                                sklep_widok(&ok, &st2);
+                            }
+                        });
+                    }
+                    Err(e) => powiadom(&o2, tf("Wishlist: {}", &[&format!("{e:#}")])),
+                }
+            });
+        });
+    }
+    {
+        let (o, st) = (okno.as_weak(), stan.clone());
+        okno.on_sklep_w_bibliotece(move |i| {
+            let Some(ok) = o.upgrade() else { return };
+            let Some(id) = st.lock().unwrap().sklep.produkty.get(i as usize).map(|p| p.id.clone()) else { return };
+            ok.set_szukaj("".into());
+            ok.set_gatunek("".into());
+            ok.set_filtr(0);
+            ok.set_strona(0);
+            odswiez_widok(&ok, &st);
+            let poz = {
+                let s = st.lock().unwrap();
+                s.widok.iter().position(|&j| s.wpisy[j].id == id)
+            };
+            if let Some(p) = poz {
+                ok.set_wybrana(p as i32);
+                ok.invoke_wybierz(p as i32);
+            }
         });
     }
     okno.on_otworz_katalog(|k| {

@@ -47,6 +47,9 @@ msgstr "Osiągnięcia"
 msgid "Achievements and statistics in games that use GOG Galaxy"
 msgstr "Osiągnięcia i statystyki w grach korzystających z GOG Galaxy"
 
+msgid "Add to wishlist"
+msgstr "Dodaj do listy życzeń"
+
 msgid "Address with code=… or the code itself"
 msgstr "Adres z code=… albo sam kod"
 
@@ -86,8 +89,14 @@ msgstr "Katalog bazowy"
 msgid "Basic application, startup and system preferences."
 msgstr "Podstawowe ustawienia aplikacji, uruchamiania i preferencje systemowe."
 
+msgid "Bestsellers"
+msgstr "Bestsellery"
+
 msgid "Between"
 msgstr "W godzinach"
+
+msgid "Buy on GOG"
+msgstr "Kup w GOG"
 
 msgid "Cancel"
 msgstr "Anuluj"
@@ -140,6 +149,9 @@ msgstr "Utrzymuj OpenGalaxy aktywne w zasobniku, aby kończyć pobieranie i sync
 msgid "Cloud saves"
 msgstr "Zapisy w chmurze"
 
+msgid "Coming soon"
+msgstr "Wkrótce"
+
 msgid "Compatible with GOG Galaxy – the same saves on every device"
 msgstr "Zgodne z GOG Galaxy – te same zapisy na każdym urządzeniu"
 
@@ -179,11 +191,17 @@ msgstr "Domyślny katalog instalacji"
 msgid "Description"
 msgstr "Opis"
 
+msgid "Details"
+msgstr "Szczegóły"
+
 msgid "Details are available for GOG games after signing in."
 msgstr "Szczegóły są dostępne dla gier GOG po zalogowaniu."
 
 msgid "Detected Wine/Proton runners"
 msgstr "Wykryte runnery Wine/Proton"
+
+msgid "Developer"
+msgstr "Producent"
 
 msgid "Do nothing"
 msgstr "Nie rób nic"
@@ -227,6 +245,9 @@ msgstr "Błąd: {}"
 msgid "FEATURED"
 msgstr "POLECANE"
 
+msgid "Features"
+msgstr "Funkcje"
+
 msgid "Fighting"
 msgstr "Bijatyki"
 
@@ -242,6 +263,9 @@ msgstr "Ukończone ({})"
 msgid "Finished downloads"
 msgstr "Ukończone pobieranie"
 
+msgid "Free"
+msgstr "Za darmo"
+
 msgid "Friends"
 msgstr "Znajomi"
 
@@ -256,6 +280,9 @@ msgstr "Klient GOG dla Linuksa"
 
 msgid "GOG offers no offline installers for this game."
 msgstr "GOG nie udostępnia instalatorów offline tej gry."
+
+msgid "GOG store"
+msgstr "Sklep GOG"
 
 msgid "Game installation"
 msgstr "Instalacja gier"
@@ -278,6 +305,12 @@ msgstr "Aktualizacje gier i samego OpenGalaxy."
 msgid "General"
 msgstr "Ogólne"
 
+msgid "Genres and tags"
+msgstr "Gatunki i tagi"
+
+msgid "Get it on GOG"
+msgstr "Odbierz w GOG"
+
 msgid "GitHub releases (homoklikus/OpenGalaxy)"
 msgstr "wydania na GitHubie (homoklikus/OpenGalaxy)"
 
@@ -286,6 +319,9 @@ msgstr "Hack and slash"
 
 msgid "Home"
 msgstr "Strona główna"
+
+msgid "In library"
+msgstr "W bibliotece"
 
 msgid "Indie"
 msgstr "Niezależne"
@@ -365,11 +401,20 @@ msgstr "Powiązane konto"
 msgid "Live notifications"
 msgstr "Powiadomienia na żywo"
 
+msgid "Load more"
+msgstr "Wczytaj więcej"
+
 msgid "Loading game page…"
 msgstr "Wczytuję stronę gry…"
 
 msgid "Loading messages…"
 msgstr "Wczytuję wiadomości…"
+
+msgid "Loading the store…"
+msgstr "Wczytuję sklep…"
+
+msgid "Loading…"
+msgstr "Wczytuję…"
 
 msgid "MOBA"
 msgstr "MOBA"
@@ -403,6 +448,9 @@ msgstr "Nowe powiadomienie GOG"
 
 msgid "New friend invitation"
 msgstr "Nowe zaproszenie do znajomych"
+
+msgid "New releases"
+msgstr "Nowości"
 
 msgid "No GOG account?"
 msgstr "Nie masz konta GOG?"
@@ -443,6 +491,9 @@ msgstr "W tej sesji nic jeszcze nie ukończono."
 msgid "Notifications"
 msgstr "Powiadomienia"
 
+msgid "ON SALE"
+msgstr "PROMOCJA"
+
 msgid "OR"
 msgstr "LUB"
 
@@ -481,6 +532,12 @@ msgstr "Gra offline"
 
 msgid "On"
 msgstr "Włączone"
+
+msgid "On sale"
+msgstr "Promocje"
+
+msgid "On your wishlist"
+msgstr "Na liście życzeń"
 
 msgid "Open downloads"
 msgstr "Otwórz pobieranie"
@@ -563,6 +620,12 @@ msgstr "Prywatność"
 msgid "Progress, completion and errors"
 msgstr "Informacje o postępie, zakończeniu i błędach"
 
+msgid "Publisher"
+msgstr "Wydawca"
+
+msgid "Purchases are completed on gog.com in your browser."
+msgstr "Zakupy finalizujesz na gog.com w przeglądarce."
+
 msgid "Puzzle"
 msgstr "Logiczne"
 
@@ -599,6 +662,9 @@ msgstr "Ostatnio grane"
 msgid "Refresh library"
 msgstr "Odśwież bibliotekę"
 
+msgid "Release date"
+msgstr "Data wydania"
+
 msgid "Released {}"
 msgstr "Premiera {}"
 
@@ -607,6 +673,9 @@ msgstr "Pozostało: {}"
 
 msgid "Report play time to GOG"
 msgstr "Zgłaszaj czas gry do GOG"
+
+msgid "Results for “{}”"
+msgstr "Wyniki dla „{}”"
 
 msgid "Resume all"
 msgstr "Wznów wszystko"
@@ -701,6 +770,9 @@ msgstr "Pamięć"
 msgid "Store"
 msgstr "Sklep"
 
+msgid "Store: {}"
+msgstr "Sklep: {}"
+
 msgid "Strategy"
 msgstr "Strategiczne"
 
@@ -722,6 +794,9 @@ msgstr "Synchronizacja przy najbliższym uruchomieniu gry."
 msgid "Systems"
 msgstr "Systemy"
 
+msgid "TRENDING"
+msgstr "NA CZASIE"
+
 msgid "Tactical"
 msgstr "Taktyczne"
 
@@ -737,8 +812,8 @@ msgstr "Gra nie ma osiągnięć GOG."
 msgid "The queue is empty – install a game from your library."
 msgstr "Kolejka jest pusta – zainstaluj grę z biblioteki."
 
-msgid "The store is coming in one of the next versions. Game pages of owned games already show store details."
-msgstr "Sklep pojawi się w jednej z kolejnych wersji. Strony posiadanych gier już pokazują dane ze sklepu."
+msgid "The store needs you to be signed in."
+msgstr "Sklep wymaga zalogowania."
 
 msgid "This game has no DLC."
 msgstr "Gra nie ma DLC."
@@ -754,6 +829,9 @@ msgstr "Dzisiaj o {}"
 
 msgid "Total download speed"
 msgstr "Całkowita prędkość pobierania"
+
+msgid "Trending"
+msgstr "Na czasie"
 
 msgid "Turn-based strategy"
 msgstr "Strategie turowe"
@@ -794,6 +872,9 @@ msgstr "Aktualizacje trafiają do kolejki w tle"
 msgid "User"
 msgstr "Użytkownik"
 
+msgid "User rating"
+msgstr "Ocena graczy"
+
 msgid "Verify files"
 msgstr "Sprawdź pliki"
 
@@ -832,6 +913,9 @@ msgstr "Po uruchomieniu systemu"
 
 msgid "Where games go and how Windows games are run."
 msgstr "Gdzie trafiają gry i jak uruchamiane są gry z Windows."
+
+msgid "Wishlist: {}"
+msgstr "Lista życzeń: {}"
 
 msgid "Write a message…"
 msgstr "Napisz wiadomość…"
@@ -895,6 +979,9 @@ msgstr "gra nie jest zainstalowana"
 
 msgid "uploaded {}, downloaded {}, conflicts {}, unchanged {}"
 msgstr "wysłane {}, pobrane {}, konflikty {}, bez zmian {}"
+
+msgid "{} / 5 ({} reviews)"
+msgstr "{} / 5 ({} ocen)"
 
 msgid "{} free"
 msgstr "{} wolne"

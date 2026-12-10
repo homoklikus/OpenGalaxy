@@ -34,6 +34,9 @@ English version: [README.md](README.md).
 - **Pobieranie**: jedna kolejka instalacji, aktualizacji i sprawdzania plików z pauzą, anulowaniem i zmianą kolejności;
   limit prędkości, opcjonalnie tylko w wybranych godzinach (np. 22:00–08:00); automatyczne aktualizacje gier (do włączenia);
   oficjalne instalatory offline (`setup_*.exe` + `.bin`, `.sh`, `.pkg`) pobierane ze sprawdzeniem sumy MD5.
+- **Sklep**: katalog GOG z cenami w Twojej walucie, promocje, bestsellery, nowości, filtry gatunków i wyszukiwanie;
+  posiadane gry są oznaczone, listę życzeń można edytować; zakup finalizujesz na gog.com w przeglądarce.
+- **Czat** ze znajomymi: rozmowy, wysyłanie wiadomości, liczniki nieprzeczytanych, odświeżanie na żywo.
 - **Interfejs**: biblioteka z polecanymi grami, filtrami gatunków, widokiem siatki i listy oraz panelem gry; strony gier
   ze zrzutami ekranu, DLC i dziennikiem zmian; strony pobierania, znajomych i ustawień; zasobnik systemowy; język polski i angielski.
 - **Prywatność**: zero telemetrii; obecność („gra w …”) domyślnie wyłączona; zgłaszanie czasu gry, zapisy w chmurze
@@ -56,6 +59,8 @@ Wymagania: Rust (stable), pulpit linuksowy. Opcjonalnie: Wine lub Proton (gry z 
 ./og chmura <gra>             # zapisy w chmurze
 ./og osiagniecia <gra>        # osiągnięcia
 ./og znajomi / powiadomienia / nasluchuj
+./og czat [<znajomy> [--wyslij "…"]]
+./og sklep [<fraza>] [--promocje]
 ./og prywatnosc               # ustawienia prywatności
 ./og limit 5 --godziny 22-8   # limit prędkości (MB/s), opcjonalnie tylko w wybranych godzinach
 ./og aktualizacje --auto tak  # automatyczne aktualizacje gier w interfejsie graficznym

@@ -149,3 +149,167 @@ mod testy {
         assert_eq!(t, "Update 1.0 & more\n\n• Fix A\n• Fix B\n\nKoniec");
     }
 }
+
+// ---------------------------------------------------------------- katalog sklepu
+//
+// Publiczny katalog (jak strona sklepu GOG): `GET catalog.gog.com/v1/catalog?limit&page&order&productType
+// &countryCode&locale&currencyCode[&query=like:…][&genres=in:…][&discounted=eq:true]`.
+// Lista życzeń: `GET embed.gog.com/user/wishlist.json` → `{"wishlist": {id: true}}`,
+// `GET embed.gog.com/user/wishlist/add/{id}` i `…/remove/{id}`.
+
+/// Sortowanie katalogu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kolejnosc {
+    NaCzasie,
+    Bestsellery,
+    Promocje,
+    Nowosci,
+}
+
+impl Kolejnosc {
+    fn parametr(self) -> &'static str {
+        match self {
+            Kolejnosc::NaCzasie => "desc:trending",
+            Kolejnosc::Bestsellery => "desc:bestselling",
+            Kolejnosc::Promocje => "desc:discount",
+            Kolejnosc::Nowosci => "desc:releaseDate",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ZapytanieKatalogu {
+    pub fraza: String,
+    pub kolejnosc: Kolejnosc,
+    /// slug gatunku (`rpg`, `strategy`, …) lub pusty
+    pub gatunek: String,
+    pub strona: u32,
+    pub kraj: String,
+    pub waluta: String,
+    pub jezyk: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ProduktSklepu {
+    pub id: String,
+    pub tytul: String,
+    pub okladka: Option<String>,
+    pub okladka_pozioma: Option<String>,
+    pub tlo: Option<String>,
+    pub cena: String,
+    pub cena_bazowa: String,
+    pub znizka: String,
+    pub darmowa: bool,
+    pub gatunki: Vec<String>,
+    pub tagi: Vec<String>,
+    pub producenci: Vec<String>,
+    pub wydawcy: Vec<String>,
+    pub data_wydania: String,
+    pub systemy: Vec<String>,
+    pub cechy: Vec<String>,
+    pub ocena: Option<f64>,
+    pub ocen: u64,
+    pub link: String,
+    pub wkrotce: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct WynikKatalogu {
+    pub produkty: Vec<ProduktSklepu>,
+    pub stron: u32,
+    pub wszystkich: u64,
+    /// (slug, nazwa) gatunków do filtrów
+    pub gatunki: Vec<(String, String)>,
+}
+
+fn nazwy(v: &Value) -> Vec<String> {
+    v.as_array().into_iter().flatten().filter_map(|x| x["name"].as_str().or(x.as_str()).map(String::from)).collect()
+}
+
+pub async fn katalog(k: &Klient, z: &ZapytanieKatalogu) -> Result<WynikKatalogu> {
+    let mut url = url::Url::parse("https://catalog.gog.com/v1/catalog")?;
+    {
+        let mut q = url.query_pairs_mut();
+        q.append_pair("limit", "48")
+            .append_pair("page", &z.strona.max(1).to_string())
+            .append_pair("order", z.kolejnosc.parametr())
+            .append_pair("productType", "in:game,pack")
+            .append_pair("countryCode", &z.kraj)
+            .append_pair("locale", &z.jezyk)
+            .append_pair("currencyCode", &z.waluta);
+        if !z.fraza.trim().is_empty() {
+            q.append_pair("query", &format!("like:{}", z.fraza.trim()));
+        }
+        if !z.gatunek.is_empty() {
+            q.append_pair("genres", &format!("in:{}", z.gatunek));
+        }
+        if z.kolejnosc == Kolejnosc::Promocje {
+            q.append_pair("discounted", "eq:true");
+        }
+    }
+    let v: Value = k.get_json_publiczny(url.as_str()).await?;
+    let produkty = v["products"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| {
+            let cena = &p["price"];
+            let ocena = p["reviewsRating"].as_f64().filter(|r| *r > 0.0).map(|r| r / 10.0);
+            ProduktSklepu {
+                id: p["id"].as_str().map(String::from).unwrap_or_else(|| p["id"].to_string()),
+                tytul: p["title"].as_str().unwrap_or_default().to_string(),
+                okladka: p["coverVertical"].as_str().map(String::from),
+                okladka_pozioma: p["coverHorizontal"].as_str().map(String::from),
+                tlo: p["galaxyBackgroundImage"].as_str().or(p["coverHorizontal"].as_str()).map(String::from),
+                cena: cena["final"].as_str().unwrap_or_default().replace('\u{a0}', " "),
+                cena_bazowa: cena["base"].as_str().unwrap_or_default().replace('\u{a0}', " "),
+                znizka: cena["discount"].as_str().unwrap_or_default().to_string(),
+                darmowa: cena["finalMoney"]["amount"].as_str().is_some_and(|a| a.parse::<f64>().unwrap_or(1.0) == 0.0),
+                gatunki: nazwy(&p["genres"]),
+                tagi: nazwy(&p["tags"]),
+                producenci: nazwy(&p["developers"]),
+                wydawcy: nazwy(&p["publishers"]),
+                data_wydania: p["releaseDate"].as_str().unwrap_or_default().replace('.', "-"),
+                systemy: nazwy(&p["operatingSystems"]),
+                cechy: nazwy(&p["features"]),
+                ocena,
+                ocen: p["reviewsCount"].as_u64().unwrap_or(0),
+                link: p["storeLink"].as_str().unwrap_or_default().to_string(),
+                wkrotce: p["productState"].as_str() == Some("coming-soon"),
+            }
+        })
+        .collect();
+    let gatunki = v["filters"]["genres"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| Some((g["slug"].as_str()?.to_string(), g["name"].as_str()?.to_string())))
+        .collect();
+    Ok(WynikKatalogu {
+        produkty,
+        stron: v["pages"].as_u64().unwrap_or(1) as u32,
+        wszystkich: v["productCount"].as_u64().unwrap_or(0),
+        gatunki,
+    })
+}
+
+/// Kraj i waluta konta (do cen w katalogu): (np. "PL", "PLN").
+pub async fn kraj_i_waluta(k: &Klient) -> Result<(String, String)> {
+    let v: Value = k.get_json("https://embed.gog.com/userData.json").await?;
+    Ok((
+        v["country"].as_str().unwrap_or("US").to_string(),
+        v["selectedCurrency"]["code"].as_str().unwrap_or("USD").to_string(),
+    ))
+}
+
+pub async fn lista_zyczen(k: &Klient) -> Result<HashSet<String>> {
+    let v: Value = k.get_json("https://embed.gog.com/user/wishlist.json").await?;
+    Ok(v["wishlist"].as_object().map(|m| m.iter().filter(|(_, b)| b.as_bool() != Some(false)).map(|(id, _)| id.clone()).collect()).unwrap_or_default())
+}
+
+/// Dodaje (`true`) albo usuwa grę z listy życzeń.
+pub async fn ustaw_na_liscie_zyczen(k: &Klient, id: &str, dodaj: bool) -> Result<()> {
+    let akcja = if dodaj { "add" } else { "remove" };
+    let _: Value = k.get_json(&format!("https://embed.gog.com/user/wishlist/{akcja}/{id}")).await?;
+    Ok(())
+}

@@ -144,9 +144,9 @@
     "tor": "Implementacja OpenGalaxy",
     "nazwa": "Interfejs",
     "zakres": "natywny interfejs użytkownika",
-    "postep": 97,
-    "stan": "w toku",
+    "postep": 100,
+    "stan": "zakończony",
     "bramka": "Codzienne używanie bez oficjalnego klienta",
-    "gdzie": "Interfejs Slint (./opengalaxy) przebudowany wg makiet właściciela (533c795): pasek boczny z logo PL/EN, okno bez ramki z własną belką, biblioteka z banerem „Polecane”, gatunkami, siatką i panelem gry, strona gry z galerią i osiągnięciami, pobieranie z wykresem prędkości, pamięcią i harmonogramem, ustawienia z podmenu i kartą konta, ekran logowania; język PL/EN; instalatory offline z MD5; jedna kopia programu; ikona w menu, pasku zadań i zasobniku; czat ze znajomymi (beda6ee). Brakuje: sklepu."
+    "gdzie": "Interfejs Slint (./opengalaxy) przebudowany wg makiet właściciela (533c795): pasek boczny z logo PL/EN, okno bez ramki z własną belką, biblioteka z banerem „Polecane”, gatunkami, siatką i panelem gry, strona gry z galerią i osiągnięciami, pobieranie z wykresem prędkości, pamięcią i harmonogramem, ustawienia z podmenu i kartą konta, ekran logowania; język PL/EN; instalatory offline z MD5; jedna kopia programu; ikona w menu, pasku zadań i zasobniku; czat ze znajomymi (beda6ee). Sklep GOG z cenami, promocjami, filtrami, wyszukiwaniem i listą życzeń."
   }
 ]

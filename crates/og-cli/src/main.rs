@@ -151,6 +151,14 @@ enum Polecenie {
     },
     /// Znajomi ze statusem (online, w grze).
     Znajomi,
+    /// Sklep GOG: gry na czasie albo wyniki wyszukiwania z cenami.
+    Sklep {
+        /// Szukana fraza.
+        fraza: Option<String>,
+        /// Tylko promocje.
+        #[arg(long)]
+        promocje: bool,
+    },
     /// Czat: bez argumentów lista rozmów; z nazwą znajomego ostatnie wiadomości.
     Czat {
         /// Nazwa (lub jej fragment) znajomego.
@@ -301,6 +309,34 @@ async fn main() -> Result<()> {
         Polecenie::Osiagniecia { gra } => osiagniecia(&gra).await,
         Polecenie::Znajomi => znajomi().await,
         Polecenie::Czat { znajomy, wyslij } => czat(znajomy, wyslij).await,
+        Polecenie::Sklep { fraza, promocje } => {
+            use og_core::sklep;
+            let k = Klient::z_dysku()?;
+            let (kraj, waluta) = sklep::kraj_i_waluta(&k).await.unwrap_or_else(|_| ("US".into(), "USD".into()));
+            let z = sklep::ZapytanieKatalogu {
+                fraza: fraza.unwrap_or_default(),
+                kolejnosc: if promocje { sklep::Kolejnosc::Promocje } else { sklep::Kolejnosc::NaCzasie },
+                gatunek: String::new(),
+                strona: 1,
+                kraj,
+                waluta,
+                jezyk: "pl-PL".into(),
+            };
+            let w = sklep::katalog(&k, &z).await?;
+            let posiadane = sklep::posiadane(&k).await.unwrap_or_default();
+            println!("{} gier w katalogu, strona 1/{}", w.wszystkich, w.stron);
+            for p in w.produkty.iter().take(20) {
+                println!(
+                    "{:<12} {:<50} {:>12} {:>5}{}",
+                    p.id,
+                    p.tytul.chars().take(50).collect::<String>(),
+                    p.cena,
+                    p.znizka,
+                    if posiadane.contains(&p.id) { "  (w bibliotece)" } else { "" }
+                );
+            }
+            Ok(())
+        }
         Polecenie::Gra { gra, dziennik } => {
             let k = Klient::z_dysku()?;
             let (id, _) = id_gry(&k, &gra).await?;
