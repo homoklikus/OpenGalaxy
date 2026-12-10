@@ -297,6 +297,7 @@ component KafelSklepu inherits Rectangle {
 // ------------------------------------------------------------------ ekran logowania
 
 component KartaZalety inherits Rectangle {
+    in property <bool> zwarta;
     in property <image> ikona;
     in property <string> tytul;
     in property <string> opis;
@@ -305,9 +306,9 @@ component KartaZalety inherits Rectangle {
     border-width: 1px;
     border-color: Paleta.ramka-jasna;
     HorizontalLayout {
-        padding: 18px;
+        padding: root.zwarta ? 12px : 18px;
         spacing: 14px;
-        Ikona { source: root.ikona; width: 40px; height: 40px; kolor: Paleta.akcent-jasny; }
+        Ikona { source: root.ikona; width: root.zwarta ? 30px : 40px; height: self.width; kolor: Paleta.akcent-jasny; }
         VerticalLayout {
             spacing: 6px;
             alignment: start;
@@ -416,7 +417,7 @@ component EkranLogowania inherits Rectangle {
                     opacity: 0.22;
                 }
                 VerticalLayout {
-                    padding: 36px;
+                    padding: root.width >= 1420px ? 36px : 28px;
                     spacing: 16px;
                     Rectangle {
                         width: w.preferred-width + 32px;
@@ -427,7 +428,7 @@ component EkranLogowania inherits Rectangle {
                         border-color: Paleta.akcent-ramka;
                         w := Text { text: @tr("WELCOME TO OPENGALAXY"); color: Paleta.tekst; font-weight: 700; font-size: 15px; }
                     }
-                    Text { text: @tr("Your GOG library on Linux"); color: Paleta.tekst; font-size: 44px; font-weight: 800; wrap: word-wrap; }
+                    Text { text: @tr("Your GOG library on Linux"); color: Paleta.tekst; font-size: root.width >= 1420px ? 44px : 36px; font-weight: 800; wrap: word-wrap; }
                     Text {
                         text: @tr("A native, open-source GOG client for Linux. Sign in to reach your games, cloud saves and much more.");
                         color: Paleta.tekst-slaby; font-size: 19px; wrap: word-wrap;
@@ -442,7 +443,16 @@ component EkranLogowania inherits Rectangle {
                     }
                     if root.width < 1420px: VerticalLayout {
                         spacing: 10px;
-                        for c in root.zalety: KartaZalety { ikona: c.i; tytul: c.t; opis: c.o; }
+                        for c in root.zalety: KartaZalety { zwarta: true; ikona: c.i; tytul: c.t; opis: c.o; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        padding-top: 4px;
+                        Ikona { source: Ikony.info; width: 16px; height: 16px; kolor: Paleta.tekst-ciemny; y: 2px; }
+                        Text {
+                            text: @tr("OpenGalaxy is an unofficial, community-made client. It is not affiliated with, endorsed or supported by GOG or the GOG store. GOG is a trademark of its owner.");
+                            color: Paleta.tekst-ciemny; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1;
+                        }
                     }
                 }
             }
