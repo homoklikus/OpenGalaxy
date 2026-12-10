@@ -148,5 +148,15 @@
     "stan": "zakończony",
     "bramka": "Codzienne używanie bez oficjalnego klienta",
     "gdzie": "Interfejs Slint (./opengalaxy) przebudowany wg makiet właściciela (533c795): pasek boczny z logo PL/EN, okno bez ramki z własną belką, biblioteka z banerem „Polecane”, gatunkami, siatką i panelem gry, strona gry z galerią i osiągnięciami, pobieranie z wykresem prędkości, pamięcią i harmonogramem, ustawienia z podmenu i kartą konta, ekran logowania; język PL/EN; instalatory offline z MD5; jedna kopia programu; ikona w menu, pasku zadań i zasobniku; czat ze znajomymi (beda6ee). Sklep GOG z cenami, promocjami, filtrami, wyszukiwaniem i listą życzeń."
+  },
+  {
+    "etap": "I7",
+    "tor": "Implementacja OpenGalaxy",
+    "nazwa": "Wydanie przenośne",
+    "zakres": "AppImage, wydania na GitHubie, samoaktualizacja",
+    "postep": 100,
+    "stan": "zrobione",
+    "bramka": "Pierwsza wersja przenośna do pobrania z GitHuba",
+    "gdzie": "Wydanie v0.1.0 (9341e73): OpenGalaxy-x86_64.AppImage i tar.gz z sumami SHA-256, budowane przez GitHub Actions na Ubuntu 22.04 (glibc 2.35). Tryb przenośny: config/, cache/, data/, Games/ i Installers/ obok pliku AppImage; og w środku (./OpenGalaxy-x86_64.AppImage og …); samoaktualizacja podmienia plik AppImage. Galeria zrzutów i informacja o nieoficjalnym kliencie w README."
   }
 ]
