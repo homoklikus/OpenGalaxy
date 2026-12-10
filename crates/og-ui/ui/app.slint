@@ -222,6 +222,7 @@ component EkranLogowania inherits Rectangle {
     callback zaloguj(string);
     callback offline();
     callback utworz-konto();
+    in property <bool> jezyk-pl: true;
     property <bool> wpisywanie: false;
     background: Paleta.tlo;
     VerticalLayout {
@@ -232,12 +233,12 @@ component EkranLogowania inherits Rectangle {
             background: Paleta.tlo-gora;
             HorizontalLayout {
                 padding-left: 24px;
-                spacing: 12px;
-                Image { y: (parent.height - self.height) / 2; source: Ikony.logo; width: 46px; height: 46px; }
-                VerticalLayout {
-                    alignment: center;
-                    Text { text: "OpenGalaxy"; color: Paleta.tekst; font-size: 24px; font-weight: 700; }
-                    Text { text: @tr("GOG client for Linux"); color: Paleta.tekst-slaby; font-size: 14px; }
+                padding-top: 13px;
+                padding-bottom: 13px;
+                Image {
+                    source: root.jezyk-pl ? Ikony.logo-napis-pl : Ikony.logo-napis-en;
+                    image-fit: contain;
+                    horizontal-alignment: left;
                 }
             }
             Kreska { y: parent.height - 1px; width: parent.width; }
@@ -547,6 +548,7 @@ export component Okno inherits Window {
     in-out property <int> sg-zakladka: 0;
     in-out property <int> sg-zrzut: 0;
 
+    in property <bool> jezyk-pl: true;
     in property <bool> mozna-wstecz;
     in property <bool> mozna-dalej;
     callback zmiana-strony(int);
@@ -566,6 +568,7 @@ export component Okno inherits Window {
         zaloguj(k) => { root.zaloguj(k); }
         offline => { root.offline(); }
         utworz-konto => { root.utworz-konto(); }
+        jezyk-pl: root.jezyk-pl;
     }
 
     if root.zalogowany: FocusScope {
@@ -596,13 +599,14 @@ export component Okno inherits Window {
                 spacing: 4px;
                 HorizontalLayout {
                     padding-left: 8px;
+                    padding-right: 4px;
+                    padding-top: 4px;
                     padding-bottom: 26px;
-                    spacing: 10px;
-                    Image { y: (parent.height - self.height) / 2; source: Ikony.logo; width: 52px; height: 52px; }
-                    VerticalLayout {
-                        alignment: center;
-                        Text { text: "OpenGalaxy"; color: Paleta.tekst; font-size: 23px; font-weight: 700; }
-                        Text { text: @tr("GOG client for Linux"); color: Paleta.tekst-slaby; font-size: 14px; }
+                    Image {
+                        height: 46px;
+                        source: root.jezyk-pl ? Ikony.logo-napis-pl : Ikony.logo-napis-en;
+                        image-fit: contain;
+                        horizontal-alignment: left;
                     }
                 }
                 Nawigacja { tekst: @tr("Home"); ikona: Ikony.dom; wybrana: false; klik => { root.strona = 0; root.filtr = 0; root.gatunek = ""; root.szukaj = ""; root.filtruj(); } }

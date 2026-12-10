@@ -30,6 +30,11 @@ Polish version: [README.pl.md](README.pl.md).
 - **Achievements and stats**: a built-in replacement of the Galaxy communication service (port 9977) so games using the
   GOG Galaxy SDK work under Wine/Proton.
 - **Friends**: online status, what they play, live notifications (GOG notification pusher).
+- **Downloads**: one queue for installs, updates and verification with pause, cancel and reordering; speed limit with an
+  optional hour window (e.g. only 22:00–08:00); automatic game updates (opt-in); official offline installers
+  (`setup_*.exe` + `.bin`, `.sh`, `.pkg`) downloaded with MD5 verification.
+- **Interface**: library with featured games, genre filters, grid and list views and a game panel; game pages with
+  screenshots, DLC and changelog; downloads, friends and settings pages; system tray; Polish and English.
 - **Privacy**: no telemetry at all; presence ("playing …") is off by default; playtime, cloud saves and the SDK service can be
   switched off.
 
@@ -44,17 +49,23 @@ Requirements: Rust (stable), a Linux desktop. Optional: Wine or Proton (Windows 
 ./og biblioteka               # library
 ./og systemy <game>           # available versions (linux / windows / osx)
 ./og zainstaluj <game> --system linux|windows|osx
+./og instalator <game> --system windows   # official offline installer, MD5-verified
 ./og graj <game>              # play; --runner, --gamemode, --mangohud
 ./og aktualizacje / aktualizuj / sprawdz / odinstaluj
 ./og chmura <game>            # cloud saves
 ./og osiagniecia <game>       # achievements
 ./og znajomi / powiadomienia / nasluchuj
 ./og prywatnosc               # privacy settings
+./og limit 5 --godziny 22-8   # speed limit (MB/s), optionally only in an hour window
+./og aktualizacje --auto tak  # automatic game updates in the graphical client
 ```
 
 Games can be given by product id, `gog_` key or part of the title. Data lives in `~/.config/opengalaxy`
 (tokens, mode 0600), `~/.local/share/opengalaxy` (prefixes, sessions) and `~/.cache/opengalaxy`.
-Command names and the interface are in Polish for now; English localisation is planned.
+The graphical client is available in Polish and English (Settings → Language; by default it follows the system language).
+The `og` command names and messages are in Polish for now.
+On first start the client installs its icon and an application menu entry in your user profile
+(`opengalaxy --integracja` does only that).
 
 ## Repository layout
 

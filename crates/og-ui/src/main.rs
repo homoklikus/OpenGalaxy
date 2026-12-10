@@ -1020,6 +1020,7 @@ fn wczytaj_ustawienia(okno: &Okno) {
 /// Switches the interface language (Slint `@tr` texts and Rust texts).
 fn wybierz_jezyk(okno: &Okno, j: &str) {
     jezyk::ustaw(j);
+    okno.set_jezyk_pl(j == "pl");
     // "" selects the English source texts
     if let Err(e) = slint::select_bundled_translation(if j == "en" { "" } else { j }) {
         eprintln!("translation {j}: {e:?}");
