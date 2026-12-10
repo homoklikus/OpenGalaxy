@@ -9,11 +9,32 @@
 
 A native Linux client for GOG, rebuilt from a clean-room analysis of GOG Galaxy 2.1 — no Wine for the client itself, no telemetry.
 
-> OpenGalaxy is an independent project. It is not affiliated with, endorsed by or supported by GOG sp. z o.o. or CD PROJEKT.
-> "GOG" and "GOG Galaxy" are trademarks of their respective owners. You need your own GOG account; OpenGalaxy only gives you
-> access to games you own.
+> **OpenGalaxy is an unofficial, community-made client.** It is not affiliated with, endorsed by or supported by
+> GOG sp. z o.o., the GOG store or CD PROJEKT. "GOG" and "GOG Galaxy" are trademarks of their respective owners.
+> You need your own GOG account; OpenGalaxy only gives you access to games you own, and purchases are always made on gog.com.
 
 Polish version: [README.pl.md](README.pl.md).
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/login.png" alt="Sign-in screen"></td>
+    <td><img src="docs/screenshots/store.png" alt="GOG store"></td>
+  </tr>
+  <tr>
+    <td align="center">Sign-in screen</td>
+    <td align="center">GOG store</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/store-details.png" alt="Store with product details"></td>
+    <td><img src="docs/screenshots/settings.png" alt="Settings"></td>
+  </tr>
+  <tr>
+    <td align="center">Product details</td>
+    <td align="center">Settings</td>
+  </tr>
+</table>
 
 ## Features
 

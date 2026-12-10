@@ -479,9 +479,12 @@ async fn wczytaj(k: Option<&Klient>) -> Result<Vec<Wpis>> {
 /// Nazwa, adres e-mail i awatar zalogowanego użytkownika (embed.gog.com/userData.json).
 async fn konto_uzytkownika(k: Arc<Klient>, o: Weak<Okno>) {
     let Ok(v) = k.get_json::<serde_json::Value>("https://embed.gog.com/userData.json").await else { return };
-    let nazwa = v["username"].as_str().unwrap_or_default().to_string();
-    let email = v["email"].as_str().unwrap_or_default().to_string();
-    let awatar = match v["avatar"].as_str().filter(|a| a.starts_with("https://images.gog.com/")) {
+    let (nazwa, email) = if anonim() {
+        ("Player".to_string(), String::new())
+    } else {
+        (v["username"].as_str().unwrap_or_default().to_string(), v["email"].as_str().unwrap_or_default().to_string())
+    };
+    let awatar = match v["avatar"].as_str().filter(|a| a.starts_with("https://images.gog.com/") && !anonim()) {
         Some(a) => obraz_z_sieci(k.http(), &format!("{a}.jpg")).await,
         None => None,
     };
@@ -1025,7 +1028,7 @@ fn wczytaj_ustawienia(okno: &Okno) {
     okno.set_ust_pow_chmura(u.powiadomienia_chmura());
     okno.set_ust_autostart(u.autostart as i32);
     okno.set_ust_start_strona(u.strona_startowa.min(2) as i32);
-    okno.set_ust_katalog_instalatorow(instalacja::katalog_instalatorow().map(|p| p.display().to_string()).unwrap_or_default().into());
+    okno.set_ust_katalog_instalatorow(if anonim() { "~/Games/OpenGalaxy/Installers".into() } else { instalacja::katalog_instalatorow().map(|p| p.display().to_string()).unwrap_or_default().into() });
     odswiez_dysk(okno);
     okno.set_limit_indeks(LIMITY_MB.iter().position(|&x| x == u.limit_pobierania_mb).unwrap_or(0) as i32);
     okno.set_ust_czas_gry(u.czas_gry());
@@ -1033,7 +1036,7 @@ fn wczytaj_ustawienia(okno: &Okno) {
     okno.set_ust_sdk(u.sdk());
     okno.set_ust_obecnosc(u.obecnosc);
     okno.set_ust_zasobnik(u.zasobnik());
-    okno.set_ust_katalog(instalacja::katalog_domyslny().map(|p| p.display().to_string()).unwrap_or_default().into());
+    okno.set_ust_katalog(if anonim() { "~/Games/OpenGalaxy".into() } else { instalacja::katalog_domyslny().map(|p| p.display().to_string()).unwrap_or_default().into() });
     let mut r: Vec<SharedString> = vec![t("default").into()];
     r.extend(u::wykryj_runnery().into_iter().map(|r| SharedString::from(r.nazwa)));
     okno.set_runnery(ModelRc::new(VecModel::from(r)));
@@ -1434,9 +1437,15 @@ fn sklep_wczytaj(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan:
         let kw = match kw {
             Some(x) => x,
             None => {
-                let x = sklep::kraj_i_waluta(&k).await.unwrap_or_else(|_| ("US".into(), "USD".into()));
-                let pos = sklep::posiadane(&k).await.unwrap_or_default();
-                let lz = sklep::lista_zyczen(&k).await.unwrap_or_default();
+                let (x, pos, lz) = if anonim() {
+                    (("US".to_string(), "USD".to_string()), Default::default(), Default::default())
+                } else {
+                    (
+                        sklep::kraj_i_waluta(&k).await.unwrap_or_else(|_| ("US".into(), "USD".into())),
+                        sklep::posiadane(&k).await.unwrap_or_default(),
+                        sklep::lista_zyczen(&k).await.unwrap_or_default(),
+                    )
+                };
                 let mut s = st.lock().unwrap();
                 s.sklep.posiadane = pos;
                 s.sklep.lista_zyczen = lz;
@@ -1719,7 +1728,9 @@ fn main() -> Result<()> {
     let klient: Rc<RefCell<Option<Arc<Klient>>>> = Rc::new(RefCell::new(None));
 
     {
-        let j = jezyk::domyslny(sciezki::UstawieniaOgolne::wczytaj().jezyk_interfejsu.as_deref());
+        // OPENGALAXY_JEZYK=pl|en wymusza język bez zmiany ustawień (np. do zrzutów)
+        let wymuszony = std::env::var("OPENGALAXY_JEZYK").ok();
+        let j = jezyk::domyslny(wymuszony.as_deref().or(sciezki::UstawieniaOgolne::wczytaj().jezyk_interfejsu.as_deref()));
         wybierz_jezyk(&okno, j);
     }
     wczytaj_ustawienia(&okno);
@@ -2684,4 +2695,10 @@ fn wiersze_tagow(tagi: &[SharedString], szerokosc: f32) -> Vec<WierszTagow> {
         }
     }
     wiersze.into_iter().map(|r| WierszTagow { tagi: ModelRc::new(VecModel::from(r)) }).collect()
+}
+
+/// Tryb zrzutów do dokumentacji (OPENGALAXY_ZRZUT_ANONIM): bez nazwy konta,
+/// e-maila, awatara, posiadanych gier i lokalnych ścieżek; sklep w USD.
+fn anonim() -> bool {
+    std::env::var_os("OPENGALAXY_ZRZUT").is_some() && std::env::var_os("OPENGALAXY_ZRZUT_ANONIM").is_some()
 }

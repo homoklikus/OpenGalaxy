@@ -10,11 +10,34 @@
 Natywny klient GOG dla Linuksa, odtworzony na podstawie analizy GOG Galaxy 2.1 w czystym pokoju – sam klient działa bez Wine
 i nie wysyła żadnej telemetrii.
 
-> OpenGalaxy to projekt niezależny. Nie jest powiązany z GOG sp. z o.o. ani CD PROJEKT, nie jest przez nie wspierany
-> ani zatwierdzony. „GOG” i „GOG Galaxy” są znakami towarowymi ich właścicieli. Potrzebujesz własnego konta GOG;
-> OpenGalaxy daje dostęp wyłącznie do gier, które posiadasz.
+> **OpenGalaxy to nieoficjalny klient tworzony przez społeczność.** Nie jest powiązany z GOG sp. z o.o., sklepem GOG
+> ani CD PROJEKT, nie jest przez nie wspierany ani zatwierdzony. „GOG” i „GOG Galaxy” są znakami towarowymi ich właścicieli.
+> Potrzebujesz własnego konta GOG; OpenGalaxy daje dostęp wyłącznie do gier, które posiadasz, a zakupy zawsze odbywają się na gog.com.
 
 English version: [README.md](README.md).
+
+## Zrzuty ekranu
+
+Zrzuty pokazują angielską wersję interfejsu; po polsku wygląda tak samo.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/login.png" alt="Ekran logowania"></td>
+    <td><img src="docs/screenshots/store.png" alt="Sklep GOG"></td>
+  </tr>
+  <tr>
+    <td align="center">Ekran logowania</td>
+    <td align="center">Sklep GOG</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/store-details.png" alt="Sklep ze szczegółami gry"></td>
+    <td><img src="docs/screenshots/settings.png" alt="Ustawienia"></td>
+  </tr>
+  <tr>
+    <td align="center">Szczegóły gry</td>
+    <td align="center">Ustawienia</td>
+  </tr>
+</table>
 
 ## Możliwości
 

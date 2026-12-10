@@ -2344,6 +2344,10 @@ Rectangle { horizontal-stretch: 1; }
                                     Pole { nazwa: @tr("OpenGalaxy version"); wartosc: root.wersja; szerokosc-nazwy: 200px; }
                                     Pole { nazwa: @tr("Updates"); wartosc: @tr("GitHub releases (homoklikus/OpenGalaxy)"); szerokosc-nazwy: 200px; }
                                     Pole { nazwa: @tr("Licence"); wartosc: "GPL-3.0-or-later"; szerokosc-nazwy: 200px; }
+                                    Text {
+                                        text: @tr("OpenGalaxy is an unofficial, community-made client. It is not affiliated with, endorsed or supported by GOG or the GOG store. GOG is a trademark of its owner.");
+                                        color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap;
+                                    }
                                     HorizontalLayout {
                                         spacing: 12px;
                                         Przycisk { ma-ikone: true; ikona: Ikony.odswiez; tekst: @tr("Check for updates"); klik => { root.sprawdz-wersje(); } }
