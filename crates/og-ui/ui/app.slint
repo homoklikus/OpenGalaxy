@@ -2,6 +2,10 @@
 import { ScrollView, ComboBox, SpinBox, LineEdit } from "std-widgets.slint";
 import { Paleta, Ikony, Ikona, Przycisk, PrzyciskIkona, Nawigacja, Chip, Odznaka, Pole, Przelacznik, WierszPrzelacznika, Karta, Postep, Lista, Kreska, PrzyciskiOkna, UchwytOkna } from "wspolne.slint";
 
+export struct WierszTagow {
+    tagi: [string],
+}
+
 export struct GraKafel {
     id: string,
     klucz: string,
@@ -679,7 +683,7 @@ export component Okno inherits Window {
     in property <string> sp-data;
     in property <string> sp-systemy;
     in property <string> sp-ocena;
-    in property <[string]> sp-gatunki;
+    in property <[WierszTagow]> sp-gatunki;
     in property <[string]> sp-cechy;
     callback sklep-szukaj();
     callback sklep-wybierz(int);
@@ -1514,6 +1518,7 @@ Rectangle { horizontal-stretch: 1; }
                 // prawy panel sklepu
                 if root.strona == 6 && root.sklep-wybrany >= 0 && root.sklep-wybrany < root.sklep-produkty.length: Rectangle {
                     width: 330px;
+                    clip: true;
                     background: Paleta.panel;
                     border-radius: 12px;
                     border-width: 1px;
@@ -1521,6 +1526,7 @@ Rectangle { horizontal-stretch: 1; }
                     Flickable {
                         width: 100%;
                         height: 100%;
+                        content-width: self.width;
                         content-height: ps.preferred-height;
                         ps := VerticalLayout {
                             width: parent.width;
@@ -1568,9 +1574,9 @@ Rectangle { horizontal-stretch: 1; }
                             Pole { nazwa: @tr("User rating"); wartosc: root.sp-ocena; szerokosc-nazwy: 120px; }
                             Kreska { }
                             if root.sp-gatunki.length > 0: Text { text: @tr("Genres and tags"); color: Paleta.tekst; font-size: 16px; font-weight: 700; }
-                            HorizontalLayout {
+                            for w in root.sp-gatunki: HorizontalLayout {
                                 spacing: 6px;
-                                for t in root.sp-gatunki: Rectangle {
+                                for t in w.tagi: Rectangle {
                                     height: 26px; width: sg2.preferred-width + 20px; border-radius: 13px;
                                     background: Paleta.przycisk; border-width: 1px; border-color: Paleta.ramka-jasna;
                                     sg2 := Text { text: t; color: Paleta.tekst; font-size: 11px; }

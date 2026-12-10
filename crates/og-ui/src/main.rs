@@ -1539,9 +1539,11 @@ fn sklep_szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &O
     okno.set_sp_data(if p.data_wydania.is_empty() { "—".into() } else { p.data_wydania.clone().into() });
     okno.set_sp_systemy(lub(&p.systemy).into());
     okno.set_sp_ocena(p.ocena.map(|o| tf("{} / 5 ({} reviews)", &[&format!("{o:.1}"), &p.ocen])).unwrap_or_else(|| "—".into()).into());
-    let mut g: Vec<SharedString> = p.gatunki.iter().chain(p.tagi.iter()).take(6).map(SharedString::from).collect();
-    g.dedup();
-    okno.set_sp_gatunki(ModelRc::new(VecModel::from(g)));
+    let mut widziane = std::collections::HashSet::new();
+    let g: Vec<SharedString> = p.gatunki.iter().chain(p.tagi.iter())
+        .filter(|t| widziane.insert(t.to_lowercase()))
+        .take(8).map(SharedString::from).collect();
+    okno.set_sp_gatunki(ModelRc::new(VecModel::from(wiersze_tagow(&g, 304.0))));
     okno.set_sp_cechy(ModelRc::new(VecModel::from(p.cechy.iter().map(SharedString::from).collect::<Vec<_>>())));
     // pozioma okładka w lepszej jakości
     let (Some(k), Some(url)) = (k, p.okladka_pozioma.clone()) else { return };
@@ -2587,6 +2589,16 @@ fn main() -> Result<()> {
                 }
             });
         }
+        if let Some(i) = std::env::var("OPENGALAXY_ZRZUT_SKLEP").ok().and_then(|v| v.parse::<i32>().ok()) {
+            // zaznacza produkt w sklepie (prawy panel)
+            let o = okno.as_weak();
+            slint::Timer::single_shot(z.czas.saturating_sub(Duration::from_secs(1)), move || {
+                if let Some(ok) = o.upgrade() {
+                    ok.set_sklep_wybrany(i);
+                    ok.invoke_sklep_wybierz(i);
+                }
+            });
+        }
         let o = okno.as_weak();
         slint::Timer::single_shot(z.czas.saturating_sub(Duration::from_secs(4)), move || {
             if let Some(ok) = o.upgrade() {
@@ -2657,4 +2669,19 @@ fn main() -> Result<()> {
     slint::run_event_loop_until_quit()?;
     drop(rt);
     Ok(())
+}
+
+/// Układa chipy tagów w wiersze mieszczące się w danej szerokości (Slint nie ma
+/// układu z zawijaniem). Szerokość szacowana z liczby znaków przy czcionce 11 px.
+fn wiersze_tagow(tagi: &[SharedString], szerokosc: f32) -> Vec<WierszTagow> {
+    let mut wiersze: Vec<Vec<SharedString>> = Vec::new();
+    let mut zajete = 0.0f32;
+    for t in tagi {
+        let w = t.chars().count() as f32 * 6.8 + 20.0;
+        match wiersze.last_mut() {
+            Some(r) if zajete + 6.0 + w <= szerokosc => { r.push(t.clone()); zajete += 6.0 + w; }
+            _ => { wiersze.push(vec![t.clone()]); zajete = w; }
+        }
+    }
+    wiersze.into_iter().map(|r| WierszTagow { tagi: ModelRc::new(VecModel::from(r)) }).collect()
 }
