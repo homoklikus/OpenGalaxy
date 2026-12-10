@@ -131,6 +131,16 @@ enum Polecenie {
         /// Id produktu, klucz albo fragment tytułu.
         gra: String,
     },
+    /// Znajomi ze statusem (online, w grze).
+    Znajomi,
+    /// Powiadomienia konta i zaproszenia do znajomych.
+    Powiadomienia,
+    /// Słuchaj powiadomień na żywo (notifications-pusher) – Ctrl+C kończy.
+    Nasluchuj {
+        /// Pokaż surowy JSON zdarzeń.
+        #[arg(long)]
+        surowe: bool,
+    },
     /// Ustawienia prywatności: obecność („gra w…” u znajomych) i zgłaszanie czasu gry.
     Prywatnosc {
         /// Pokazywać znajomym, w co grasz: tak | nie.
@@ -208,6 +218,9 @@ async fn main() -> Result<()> {
         }
         Polecenie::Prywatnosc { obecnosc, czas_gry, chmura } => prywatnosc(obecnosc, czas_gry, chmura),
         Polecenie::Osiagniecia { gra } => osiagniecia(&gra).await,
+        Polecenie::Znajomi => znajomi().await,
+        Polecenie::Powiadomienia => powiadomienia().await,
+        Polecenie::Nasluchuj { surowe } => nasluchuj(surowe).await,
         Polecenie::Chmura { gra, pobierz, wyslij, sucho } => {
             use og_core::chmura::Tryb;
             let tryb = if pobierz { Tryb::TylkoPobierz } else if wyslij { Tryb::TylkoWyslij } else { Tryb::Obie };
@@ -797,4 +810,77 @@ async fn wykonaj_na_grze(k: &Klient, g: &og_core::uruchamianie::Zainstalowana, t
         mb(z.bajty)
     );
     Ok(())
+}
+
+async fn znajomi() -> Result<()> {
+    use og_core::spolecznosc as s;
+    let k = Klient::z_dysku()?;
+    let lista = s::znajomi(&k).await?;
+    if lista.is_empty() {
+        println!("Brak znajomych na GOG.");
+    }
+    let mut tytuly = std::collections::HashMap::new();
+    for z in &lista {
+        let gra = match &z.obecnosc.gra {
+            Some(g) => {
+                if !tytuly.contains_key(g) {
+                    tytuly.insert(g.clone(), s::tytul_gry(&k, g).await.unwrap_or_else(|| g.clone()));
+                }
+                format!(" – gra w {}", tytuly[g])
+            }
+            None => String::new(),
+        };
+        let znak = match z.obecnosc.stan.as_str() {
+            "online" => "●",
+            "away" => "◐",
+            _ => "○",
+        };
+        println!(
+            "{znak} {:<24} {:<8}{gra}{}{}",
+            z.nazwa,
+            z.obecnosc.stan,
+            z.obecnosc.opis.as_ref().map(|o| format!(" ({o})")).unwrap_or_default(),
+            if z.nieprzeczytane > 0 { format!("  ✉ {}", z.nieprzeczytane) } else { String::new() }
+        );
+    }
+    let online = lista.iter().filter(|z| z.obecnosc.stan != "offline").count();
+    println!("Znajomych: {}, dostępnych: {online}.", lista.len());
+    Ok(())
+}
+
+async fn powiadomienia() -> Result<()> {
+    use og_core::spolecznosc as s;
+    let k = Klient::z_dysku()?;
+    let zapr = s::zaproszenia(&k).await?;
+    let pow = s::powiadomienia(&k).await?;
+    println!("Zaproszenia do znajomych: {}", zapr.len());
+    for z in &zapr {
+        println!("  {}", z);
+    }
+    println!("Powiadomienia: {}", pow.len());
+    for p in &pow {
+        println!("  {}", p);
+    }
+    Ok(())
+}
+
+async fn nasluchuj(surowe: bool) -> Result<()> {
+    use og_core::{pusher, spolecznosc};
+    let k = Klient::z_dysku()?;
+    println!("Słucham powiadomień GOG na żywo (tematy: {}). Ctrl+C kończy.", pusher::TEMATY.join(", "));
+    loop {
+        let wynik = pusher::sluchaj(&k, pusher::TEMATY, |z| {
+            if surowe {
+                println!("[{}] {}", z.temat, z.tresc);
+            } else {
+                println!("• {}", spolecznosc::opisz(&z));
+            }
+        })
+        .await;
+        match wynik {
+            Ok(()) => eprintln!("Serwer zamknął połączenie – łączę ponownie…"),
+            Err(e) => eprintln!("Pusher: {e:#} – ponowna próba za 10 s"),
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+    }
 }

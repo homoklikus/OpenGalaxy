@@ -21,3 +21,4 @@ flate2.workspace = true
 md5.workspace = true
 zip.workspace = true
 prost.workspace = true
+tokio-tungstenite.workspace = true

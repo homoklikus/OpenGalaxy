@@ -181,3 +181,17 @@ Kolejność (GalaxyClient przez GnuTLS; wszystkie z X-Instance/X-Visit, część
   są pobierane ponownie (linux: rozpakowywane z zachowanego instalatora). Pliki `save\…` z flagą `support` nie są nadpisywane.
 - **Odinstalowanie** (`og odinstaluj [--wszystko]`): usuwa pliki z listy i puste katalogi; pliki utworzone przez grę zostają i są wypisywane.
 - `og zainstaluj --build <id>` instaluje wskazany (np. starszy) build; `og systemy --buildy` pokazuje listę.
+
+## 11. Powiadomienia na żywo i społeczność (OpenGalaxy, 2026-12-10)
+- **Pusher** `wss://notifications-pusher.gog.com/` (nagłówek Origin `https://embed.gog.com`): ramki webbroker (sort 2) jak w SDK, jedna na
+  wiadomość binarną WebSocket. AUTH_REQUEST `{1:"Bearer <access_token>"}` → AUTH_RESPONSE kod 200; SUBSCRIBE_TOPIC_REQUEST `{1: temat}` →
+  SUBSCRIBE_TOPIC_RESPONSE; zdarzenia MESSAGE_FROM_TOPIC `{1: temat, 2: JSON, 3: id}`.
+  Tematy (frontend Galaxy, `PusherTopic`): friends(:removed/:consumed), presence, own_presence, chat(:removed/:consumed),
+  user_notification(…), activity_feed(…), external_accounts, external_users, announcement(…), dreamlist(…), gameplay.
+  Sprawdzone: zmiana własnej obecności → `[presence] {"key":"new_own_presence_status","data":{"presence":"invisible","user_id":…,"client_id":…}}`;
+  GalaxyCommunication przekazuje grom `gameplay` `{"key":"userScoresChanged","data":{"scores":[{api_key, period, score}]}}`.
+- **Obecność**: `POST presence.gog.com/users/{uid}/status` przyjmuje `presence` online|invisible (away → 400);
+  `GET presence.gog.com/statuses?user_id=…` → `items[{user_id, presence, game_id?, client_id?, data{status, metadata, connect}}]`, offline pomijani.
+- **Znajomi**: `chat.gog.com/users/{uid}/friends_main`; **zaproszenia**: `chat.gog.com/users/{uid}/invitations`;
+  **powiadomienia**: `notifications.gog.com/clients/46899977096215655/users/{uid}/notifications?types=chat,friends,announcement,dreamlist,user_notification` (types wymagane).
+- OpenGalaxy: `og znajomi`, `og powiadomienia`, `og nasluchuj [--surowe]` (ponowne łączenie co 10 s).
