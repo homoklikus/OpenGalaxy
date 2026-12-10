@@ -1205,6 +1205,58 @@ fn pokaz_okno(o: &Weak<Okno>, strona: Option<i32>) {
     });
 }
 
+/// Ikona aplikacji (logo OpenGalaxy) w kilku rozmiarach.
+const IKONY_APLIKACJI: [(u32, &[u8]); 5] = [
+    (32, include_bytes!("../ikony-aplikacji/opengalaxy-32.png")),
+    (48, include_bytes!("../ikony-aplikacji/opengalaxy-48.png")),
+    (64, include_bytes!("../ikony-aplikacji/opengalaxy-64.png")),
+    (128, include_bytes!("../ikony-aplikacji/opengalaxy-128.png")),
+    (256, include_bytes!("../ikony-aplikacji/opengalaxy-256.png")),
+];
+
+/// PNG (RGBA) → ARGB32 dla StatusNotifierItem.
+fn ikona_argb(png_dane: &[u8]) -> Option<ksni::Icon> {
+    let mut dek = png::Decoder::new(std::io::Cursor::new(png_dane));
+    dek.set_transformations(png::Transformations::EXPAND);
+    let mut r = dek.read_info().ok()?;
+    let mut bufor = vec![0; r.output_buffer_size()];
+    let info = r.next_frame(&mut bufor).ok()?;
+    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        return None;
+    }
+    let data = bufor[..info.buffer_size()].chunks_exact(4).flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
+    Some(ksni::Icon { width: info.width as i32, height: info.height as i32, data })
+}
+
+/// Ikona w motywie hicolor i wpis .desktop w katalogu użytkownika – dzięki nim pasek zadań
+/// (Wayland: app_id „opengalaxy”) i menu aplikacji pokazują logo OpenGalaxy.
+fn zainstaluj_integracje_pulpitu() -> Result<()> {
+    let dane = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .ok_or_else(|| anyhow::anyhow!("no HOME"))?;
+    for (r, png) in IKONY_APLIKACJI {
+        let kat = dane.join(format!("icons/hicolor/{r}x{r}/apps"));
+        let plik = kat.join("opengalaxy.png");
+        if std::fs::read(&plik).ok().as_deref() != Some(png) {
+            std::fs::create_dir_all(&kat)?;
+            std::fs::write(&plik, png)?;
+        }
+    }
+    let exe = std::env::current_exe()?;
+    let wpis = format!(
+        "[Desktop Entry]\nType=Application\nName=OpenGalaxy\nGenericName=GOG client\nComment=GOG client for Linux\nComment[pl]=Klient GOG dla Linuksa\nExec=\"{}\"\nIcon=opengalaxy\nTerminal=false\nCategories=Game;\nStartupWMClass=opengalaxy\n",
+        exe.display()
+    );
+    let kat = dane.join("applications");
+    let plik = kat.join("opengalaxy.desktop");
+    if std::fs::read_to_string(&plik).ok().as_deref() != Some(wpis.as_str()) {
+        std::fs::create_dir_all(&kat)?;
+        std::fs::write(&plik, wpis)?;
+    }
+    Ok(())
+}
+
 impl ksni::Tray for Zasobnik {
     fn id(&self) -> String {
         "opengalaxy".into()
@@ -1213,7 +1265,10 @@ impl ksni::Tray for Zasobnik {
         "OpenGalaxy".into()
     }
     fn icon_name(&self) -> String {
-        "applications-games".into()
+        "opengalaxy".into()
+    }
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        IKONY_APLIKACJI.iter().filter(|(r, _)| *r <= 64).filter_map(|(_, png)| ikona_argb(png)).collect()
     }
     fn activate(&mut self, _x: i32, _y: i32) {
         pokaz_okno(&self.okno, None);
@@ -1259,6 +1314,16 @@ fn main() -> Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     let h = rt.handle().clone();
     let zrzut = zrzut::z_otoczenia();
+    if zrzut.is_none() {
+        let _ = slint::set_xdg_app_id("opengalaxy");
+        if let Err(e) = zainstaluj_integracje_pulpitu() {
+            eprintln!("desktop integration: {e:#}");
+        }
+        if std::env::args().any(|a| a == "--integracja") {
+            // tylko ikona i wpis w menu aplikacji
+            return Ok(());
+        }
+    }
     if let Some(z) = &zrzut {
         slint::platform::set_platform(Box::new(zrzut::Platforma::nowa(z))).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     }
