@@ -1,152 +1,152 @@
 [
- {
-  "etap": "R0",
-  "tor": "Rozbiór GOG Galaxy",
-  "nazwa": "Laboratorium",
-  "zakres": "Wine, MCP, DevTools, Frida",
-  "postep": 100,
-  "stan": "zrobione",
-  "bramka": "Klient działa pod Wine i jest zalogowany; most i ruch TLS nagrywane automatycznie od startu",
-  "gdzie": "Serwer opengalaxy-test, OpenGL w Qt, podsłuch mostu przez DevTools, obserwator Frida podpina się do procesów GOG w 1–2 s; telemetria GOG zablokowana w procesach klienta"
- },
- {
-  "etap": "R1",
-  "tor": "Rozbiór GOG Galaxy",
-  "nazwa": "Most interfejs ↔ rdzeń",
-  "zakres": "QWebChannel, polecenia legacy",
-  "postep": 50,
-  "stan": "w toku",
-  "bramka": "Każde ze 129 poleceń ma opisane argumenty potwierdzone nagraniem",
-  "gdzie": "Katalog 71 + 58 poleceń i obiekty http/legacy/application; argumenty znane dla kilku (GamesPiecesData, ActivityFeed)"
- },
- {
-  "etap": "R2",
-  "tor": "Rozbiór GOG Galaxy",
-  "nazwa": "API HTTP GOG",
-  "zakres": "ruch natywny w jawnym tekście",
-  "postep": 65,
-  "stan": "w toku",
-  "bramka": "Każdy punkt API z przykładem żądania i odpowiedzi, autoryzacją i stronicowaniem",
-  "gdzie": "39 punktów API z nagrania startu plus endpoint czasu gry; 284 pary żądanie–odpowiedź; brak jeszcze części stronicowania i zapisu (POST) poza obecnością"
- },
- {
-  "etap": "R3",
-  "tor": "Rozbiór GOG Galaxy",
-  "nazwa": "Model danych",
-  "zakres": "game pieces, klucze gier, bazy sqlite",
-  "postep": 65,
-  "stan": "w toku",
-  "bramka": "Opisany schemat GamesPiecesData i baz storage; bibliotekę da się odtworzyć z API",
-  "gdzie": "Reguły biblioteki potwierdzone na żywo; bazy storage otwarte (86 tabel galaxy-2.0.db, bufor etags.db z kluczem MD5 adresu); ponad 25 typów kawałków danych gry"
- },
- {
-  "etap": "R4",
-  "tor": "Rozbiór GOG Galaxy",
-  "nazwa": "Protokoły binarne",
-  "zakres": "pusher, klient ↔ usługa, SDK",
-  "postep": 65,
-  "stan": "w toku",
-  "bramka": "Dekoder ramek pushera i IPC klient ↔ usługa; protokół SDK zgodny z grami",
-  "gdzie": "Rozpisane: kanał SDK 9977 (ramki, nagłówek, przebieg) i pusher wss://notifications-pusher.gog.com (logowanie, tematy, zdarzenia – sprawdzone połączeniem OpenGalaxy). Brakuje: IPC klient ↔ GalaxyClientService, nakładki (overlay)."
- },
- {
-  "etap": "R5",
-  "tor": "Rozbiór GOG Galaxy",
-  "nazwa": "Pobieranie i instalacja",
-  "zakres": "content-system, depoty, łatki xdelta",
-  "postep": 70,
-  "stan": "w toku",
-  "bramka": "Nagrana instalacja i aktualizacja małej gry",
-  "gdzie": "Nagrana instalacja Eye of the Beholder: builds, manifesty zlib, secure_link, fragmenty z CDN, zależności (DOSBox), stan zadań i goggame-*.info; brak jeszcze nagrania aktualizacji (łatki xdelta) i weryfikacji. Reguły depotów, support i zależności potwierdzone własną implementacją; Linux: instalatory offline (api.gog.com downloads). Brakuje nagrania aktualizacji (xdelta)."
- },
- {
-  "etap": "R6",
-  "tor": "Rozbiór GOG Galaxy",
-  "nazwa": "Granie",
-  "zakres": "start gry, czas gry, chmura, osiągnięcia",
-  "postep": 80,
-  "stan": "w toku",
-  "bramka": "Nagrane uruchomienie gry z SDK: osiągnięcia, czas gry, zapisy w chmurze",
-  "gdzie": "Nagrane: obecność, sesje (przyrost w pełnych minutach), zapisy w chmurze, SDK ↔ GalaxyCommunication (Prison Architect). Brakuje: nagrania odblokowania osiągnięcia i tablic wyników."
- },
- {
-  "etap": "R7",
-  "tor": "Rozbiór GOG Galaxy",
-  "nazwa": "Integracje platform",
-  "zakres": "wtyczki Python: Steam, Epic, Xbox",
-  "postep": 5,
-  "stan": "do zrobienia",
-  "bramka": "Opisany protokół wtyczek i działająca jedna integracja",
-  "gdzie": "Steam połączony na koncie; wtyczki Epic i Xbox leżą w instalacji"
- },
- {
-  "etap": "I0",
-  "tor": "Implementacja OpenGalaxy",
-  "nazwa": "Fundament",
-  "zakres": "Rust, repozytorium git, workspace og-core + og-cli",
-  "postep": 100,
-  "stan": "zrobione",
-  "bramka": "Repozytorium, wybrany stos i szkielet aplikacji, który się buduje",
-  "gdzie": "Repozytorium git (commit 85fc610), workspace Rust: og-core (rdzeń) i og-cli (narzędzie og); interfejs później w Slint; testy przechodzą"
- },
- {
-  "etap": "I1",
-  "tor": "Implementacja OpenGalaxy",
-  "nazwa": "Konto",
-  "zakres": "logowanie OAuth, odświeżanie tokenu",
-  "postep": 100,
-  "stan": "zrobione",
-  "bramka": "Logowanie i odświeżanie tokenu bez oficjalnego klienta",
-  "gdzie": "og login / og odswiez działają na prawdziwym koncie: kod z przeglądarki wymieniony na tokeny, odświeżanie i automatyczne ponowienie po 401; tokeny w ~/.config/opengalaxy (0600)"
- },
- {
-  "etap": "I2",
-  "tor": "Implementacja OpenGalaxy",
-  "nazwa": "Biblioteka",
-  "zakres": "gry GOG i innych platform",
-  "postep": 100,
-  "stan": "zrobione",
-  "bramka": "Ta sama lista 103 gier co w oficjalnym kliencie, z okładkami i czasem gry",
-  "gdzie": "og biblioteka: 103 gry jak w GOG Galaxy, okładki z gamesdb, czas gry zgodny z bazą Galaxy dla 180/180 wydań"
- },
- {
-  "etap": "I3",
-  "tor": "Implementacja OpenGalaxy",
-  "nazwa": "Pobieranie i instalacja",
-  "zakres": "instalacja z wyborem systemu, aktualizacja, weryfikacja",
-  "postep": 90,
-  "stan": "w toku",
-  "bramka": "Instalacja i aktualizacja gry z GOG natywnie na Linuksie",
-  "gdzie": "Instalacja z wyborem systemu (windows/osx content-system, linux instalator), og aktualizuj (tylko zmienione pliki; Prison Architect 101 → 102 identyczny z czystą instalacją), og sprawdz (md5, naprawa), og odinstaluj, instalacja starszych buildów (f378ed6). Brakuje: łatek binarnych zamiast całych plików, kolejki z pauzą (w interfejsie)."
- },
- {
-  "etap": "I4",
-  "tor": "Implementacja OpenGalaxy",
-  "nazwa": "Granie",
-  "zakres": "start gry (Wine/Proton/DOSBox), czas gry, chmura, SDK",
-  "postep": 90,
-  "stan": "w toku",
-  "bramka": "Gra startuje, czas gry i zapisy w chmurze się synchronizują, osiągnięcia działają",
-  "gdzie": "og graj: runnery jak w Lutrisie, systemowy DOSBox dla linuksowych gier DOS (EoB działa), czas gry, zapisy w chmurze, usługa SDK 9977 (Prison Architect łączy się jak z Galaxy). Brakuje: potwierdzenia odblokowania osiągnięcia w grze (test później), tablic wyników."
- },
- {
-  "etap": "I5",
-  "tor": "Implementacja OpenGalaxy",
-  "nazwa": "Społeczność",
-  "zakres": "znajomi, czat, obecność, powiadomienia",
-  "postep": 100,
-  "stan": "zrobione",
-  "bramka": "Lista znajomych, status online i powiadomienia na żywo",
-  "gdzie": "og znajomi (status online / w co gra), og powiadomienia, og nasluchuj i zakładka Znajomi w interfejsie – zdarzenia na żywo z pushera (7c45c2a). Czat (wysyłanie wiadomości) poza bramką – na później."
- },
- {
-  "etap": "I6",
-  "tor": "Implementacja OpenGalaxy",
-  "nazwa": "Interfejs",
-  "zakres": "natywny interfejs użytkownika",
-  "postep": 90,
-  "stan": "w toku",
-  "bramka": "Codzienne używanie bez oficjalnego klienta",
-  "gdzie": "Interfejs Slint (./opengalaxy) wg makiet właściciela: biblioteka (sortowanie, siatka/lista, filtry z licznikami, Aktualizacje), okno instalacji (system, język, katalog), panel i strona gry, kolejka pobierania z pauzą i limitem, znajomi na żywo, ustawienia, zasobnik systemowy (33ebaaa), aktualizacje z GitHub. Brakuje: sklepu i czatu."
- }
+  {
+    "etap": "R0",
+    "tor": "Rozbiór GOG Galaxy",
+    "nazwa": "Laboratorium",
+    "zakres": "Wine, MCP, DevTools, Frida",
+    "postep": 100,
+    "stan": "zrobione",
+    "bramka": "Klient działa pod Wine i jest zalogowany; most i ruch TLS nagrywane automatycznie od startu",
+    "gdzie": "Serwer opengalaxy-test, OpenGL w Qt, podsłuch mostu przez DevTools, obserwator Frida podpina się do procesów GOG w 1–2 s; telemetria GOG zablokowana w procesach klienta"
+  },
+  {
+    "etap": "R1",
+    "tor": "Rozbiór GOG Galaxy",
+    "nazwa": "Most interfejs ↔ rdzeń",
+    "zakres": "QWebChannel, polecenia legacy",
+    "postep": 50,
+    "stan": "w toku",
+    "bramka": "Każde ze 129 poleceń ma opisane argumenty potwierdzone nagraniem",
+    "gdzie": "Katalog 71 + 58 poleceń i obiekty http/legacy/application; argumenty znane dla kilku (GamesPiecesData, ActivityFeed)"
+  },
+  {
+    "etap": "R2",
+    "tor": "Rozbiór GOG Galaxy",
+    "nazwa": "API HTTP GOG",
+    "zakres": "ruch natywny w jawnym tekście",
+    "postep": 65,
+    "stan": "w toku",
+    "bramka": "Każdy punkt API z przykładem żądania i odpowiedzi, autoryzacją i stronicowaniem",
+    "gdzie": "39 punktów API z nagrania startu plus endpoint czasu gry; 284 pary żądanie–odpowiedź; brak jeszcze części stronicowania i zapisu (POST) poza obecnością"
+  },
+  {
+    "etap": "R3",
+    "tor": "Rozbiór GOG Galaxy",
+    "nazwa": "Model danych",
+    "zakres": "game pieces, klucze gier, bazy sqlite",
+    "postep": 65,
+    "stan": "w toku",
+    "bramka": "Opisany schemat GamesPiecesData i baz storage; bibliotekę da się odtworzyć z API",
+    "gdzie": "Reguły biblioteki potwierdzone na żywo; bazy storage otwarte (86 tabel galaxy-2.0.db, bufor etags.db z kluczem MD5 adresu); ponad 25 typów kawałków danych gry"
+  },
+  {
+    "etap": "R4",
+    "tor": "Rozbiór GOG Galaxy",
+    "nazwa": "Protokoły binarne",
+    "zakres": "pusher, klient ↔ usługa, SDK",
+    "postep": 65,
+    "stan": "w toku",
+    "bramka": "Dekoder ramek pushera i IPC klient ↔ usługa; protokół SDK zgodny z grami",
+    "gdzie": "Rozpisane: kanał SDK 9977 (ramki, nagłówek, przebieg) i pusher wss://notifications-pusher.gog.com (logowanie, tematy, zdarzenia – sprawdzone połączeniem OpenGalaxy). Brakuje: IPC klient ↔ GalaxyClientService, nakładki (overlay)."
+  },
+  {
+    "etap": "R5",
+    "tor": "Rozbiór GOG Galaxy",
+    "nazwa": "Pobieranie i instalacja",
+    "zakres": "content-system, depoty, łatki xdelta",
+    "postep": 70,
+    "stan": "w toku",
+    "bramka": "Nagrana instalacja i aktualizacja małej gry",
+    "gdzie": "Nagrana instalacja Eye of the Beholder: builds, manifesty zlib, secure_link, fragmenty z CDN, zależności (DOSBox), stan zadań i goggame-*.info; brak jeszcze nagrania aktualizacji (łatki xdelta) i weryfikacji. Reguły depotów, support i zależności potwierdzone własną implementacją; Linux: instalatory offline (api.gog.com downloads). Brakuje nagrania aktualizacji (xdelta)."
+  },
+  {
+    "etap": "R6",
+    "tor": "Rozbiór GOG Galaxy",
+    "nazwa": "Granie",
+    "zakres": "start gry, czas gry, chmura, osiągnięcia",
+    "postep": 80,
+    "stan": "w toku",
+    "bramka": "Nagrane uruchomienie gry z SDK: osiągnięcia, czas gry, zapisy w chmurze",
+    "gdzie": "Nagrane: obecność, sesje (przyrost w pełnych minutach), zapisy w chmurze, SDK ↔ GalaxyCommunication (Prison Architect). Brakuje: nagrania odblokowania osiągnięcia i tablic wyników."
+  },
+  {
+    "etap": "R7",
+    "tor": "Rozbiór GOG Galaxy",
+    "nazwa": "Integracje platform",
+    "zakres": "wtyczki Python: Steam, Epic, Xbox",
+    "postep": 5,
+    "stan": "do zrobienia",
+    "bramka": "Opisany protokół wtyczek i działająca jedna integracja",
+    "gdzie": "Steam połączony na koncie; wtyczki Epic i Xbox leżą w instalacji"
+  },
+  {
+    "etap": "I0",
+    "tor": "Implementacja OpenGalaxy",
+    "nazwa": "Fundament",
+    "zakres": "Rust, repozytorium git, workspace og-core + og-cli",
+    "postep": 100,
+    "stan": "zrobione",
+    "bramka": "Repozytorium, wybrany stos i szkielet aplikacji, który się buduje",
+    "gdzie": "Repozytorium git (commit 85fc610), workspace Rust: og-core (rdzeń) i og-cli (narzędzie og); interfejs później w Slint; testy przechodzą"
+  },
+  {
+    "etap": "I1",
+    "tor": "Implementacja OpenGalaxy",
+    "nazwa": "Konto",
+    "zakres": "logowanie OAuth, odświeżanie tokenu",
+    "postep": 100,
+    "stan": "zrobione",
+    "bramka": "Logowanie i odświeżanie tokenu bez oficjalnego klienta",
+    "gdzie": "og login / og odswiez działają na prawdziwym koncie: kod z przeglądarki wymieniony na tokeny, odświeżanie i automatyczne ponowienie po 401; tokeny w ~/.config/opengalaxy (0600)"
+  },
+  {
+    "etap": "I2",
+    "tor": "Implementacja OpenGalaxy",
+    "nazwa": "Biblioteka",
+    "zakres": "gry GOG i innych platform",
+    "postep": 100,
+    "stan": "zrobione",
+    "bramka": "Ta sama lista 103 gier co w oficjalnym kliencie, z okładkami i czasem gry",
+    "gdzie": "og biblioteka: 103 gry jak w GOG Galaxy, okładki z gamesdb, czas gry zgodny z bazą Galaxy dla 180/180 wydań"
+  },
+  {
+    "etap": "I3",
+    "tor": "Implementacja OpenGalaxy",
+    "nazwa": "Pobieranie i instalacja",
+    "zakres": "instalacja z wyborem systemu, aktualizacja, weryfikacja",
+    "postep": 90,
+    "stan": "w toku",
+    "bramka": "Instalacja i aktualizacja gry z GOG natywnie na Linuksie",
+    "gdzie": "Instalacja z wyborem systemu (windows/osx content-system, linux instalator), og aktualizuj (tylko zmienione pliki; Prison Architect 101 → 102 identyczny z czystą instalacją), og sprawdz (md5, naprawa), og odinstaluj, instalacja starszych buildów (f378ed6). Brakuje: łatek binarnych zamiast całych plików, kolejki z pauzą (w interfejsie)."
+  },
+  {
+    "etap": "I4",
+    "tor": "Implementacja OpenGalaxy",
+    "nazwa": "Granie",
+    "zakres": "start gry (Wine/Proton/DOSBox), czas gry, chmura, SDK",
+    "postep": 90,
+    "stan": "w toku",
+    "bramka": "Gra startuje, czas gry i zapisy w chmurze się synchronizują, osiągnięcia działają",
+    "gdzie": "og graj: runnery jak w Lutrisie, systemowy DOSBox dla linuksowych gier DOS (EoB działa), czas gry, zapisy w chmurze, usługa SDK 9977 (Prison Architect łączy się jak z Galaxy). Brakuje: potwierdzenia odblokowania osiągnięcia w grze (test później), tablic wyników."
+  },
+  {
+    "etap": "I5",
+    "tor": "Implementacja OpenGalaxy",
+    "nazwa": "Społeczność",
+    "zakres": "znajomi, czat, obecność, powiadomienia",
+    "postep": 100,
+    "stan": "zrobione",
+    "bramka": "Lista znajomych, status online i powiadomienia na żywo",
+    "gdzie": "og znajomi (status online / w co gra), og powiadomienia, og nasluchuj i zakładka Znajomi w interfejsie – zdarzenia na żywo z pushera (7c45c2a). Czat (wysyłanie wiadomości) poza bramką – na później."
+  },
+  {
+    "etap": "I6",
+    "tor": "Implementacja OpenGalaxy",
+    "nazwa": "Interfejs",
+    "zakres": "natywny interfejs użytkownika",
+    "postep": 93,
+    "stan": "w toku",
+    "bramka": "Codzienne używanie bez oficjalnego klienta",
+    "gdzie": "Interfejs Slint (./opengalaxy) wg makiet właściciela: biblioteka (sortowanie, siatka/lista, filtry z licznikami, Aktualizacje), okno instalacji (system, język, katalog), panel i strona gry, kolejka pobierania z pauzą i limitem, znajomi na żywo, ustawienia, zasobnik systemowy (33ebaaa), aktualizacje z GitHub; instalatory offline z MD5, nawigacja wstecz/dalej, Ctrl+K, automatyczne aktualizacje gier, harmonogram limitu (2a235dc). Brakuje: sklepu i czatu."
+  }
 ]
