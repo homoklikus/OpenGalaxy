@@ -72,6 +72,10 @@ potrzebują Wine lub Protona.
 - **Pobieranie**: jedna kolejka instalacji, aktualizacji i sprawdzania plików z pauzą, anulowaniem i zmianą kolejności;
   limit prędkości, opcjonalnie tylko w wybranych godzinach (np. 22:00–08:00); automatyczne aktualizacje gier (do włączenia);
   oficjalne instalatory offline (`setup_*.exe` + `.bin`, `.sh`, `.pkg`) pobierane ze sprawdzeniem sumy MD5.
+- **Kopia instalatorów**: zakładka, która trzyma instalatory offline wszystkich posiadanych gier na Twoim dysku
+  (np. zewnętrznym) – Windows, Linux i/lub macOS, w Twoim języku, z posiadanymi DLC i dodatkami (podręczniki, muzyka).
+  Pokazuje, których kopii brakuje lub które są nieaktualne, kopiuje całą bibliotekę jedną kolejką, starsze wersje
+  instalatorów podmienia dopiero po sprawdzeniu nowych i potrafi ponownie sprawdzić każdy plik sumą MD5 od GOG.
 - **Sklep**: katalog GOG z cenami w Twojej walucie, promocje, bestsellery, nowości, filtry gatunków i wyszukiwanie;
   posiadane gry są oznaczone, listę życzeń można edytować; zakup finalizujesz na gog.com w przeglądarce.
 - **Czat** ze znajomymi: rozmowy, wysyłanie wiadomości, liczniki nieprzeczytanych, odświeżanie na żywo.
@@ -100,6 +104,8 @@ Wymagania: Rust (stable), pulpit linuksowy. Opcjonalnie: Wine lub Proton (gry z 
 ./og czat [<znajomy> [--wyslij "…"]]
 ./og sklep [<fraza>] [--promocje]
 ./og prywatnosc               # ustawienia prywatności
+./og kopia                    # stan kopii instalatorów wszystkich gier; --wszystkie kopiuje całą bibliotekę
+./og kopia <gra> --weryfikuj  # sprawdza pliki kopii gry (rozmiar i MD5)
 ./og limit 5 --godziny 22-8   # limit prędkości (MB/s), opcjonalnie tylko w wybranych godzinach
 ./og aktualizacje --auto tak  # automatyczne aktualizacje gier w interfejsie graficznym
 ```

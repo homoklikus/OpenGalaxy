@@ -69,6 +69,32 @@ enum Polecenie {
         #[arg(long)]
         katalog: Option<std::path::PathBuf>,
     },
+    /// Kopia zapasowa instalatorów offline gier z biblioteki (bez argumentów: stan kopii wszystkich gier).
+    Kopia {
+        /// Gra do skopiowania (id, klucz albo fragment tytułu).
+        gra: Option<String>,
+        /// Utwórz albo uzupełnij kopię wszystkich gier.
+        #[arg(long)]
+        wszystkie: bool,
+        /// Sprawdź pliki kopii (rozmiar i MD5) zamiast pobierać.
+        #[arg(long)]
+        weryfikuj: bool,
+        /// Katalog kopii (domyślnie z ustawień, inaczej katalog instalatorów offline).
+        #[arg(long)]
+        katalog: Option<std::path::PathBuf>,
+        /// Systemy, np. windows,linux,osx (domyślnie z ustawień).
+        #[arg(long, value_delimiter = ',')]
+        systemy: Option<Vec<String>>,
+        /// Preferowany język instalatorów (kod GOG, np. pl).
+        #[arg(long)]
+        jezyk: Option<String>,
+        /// Bez posiadanych DLC.
+        #[arg(long)]
+        bez_dlc: bool,
+        /// Bez dodatków (podręczniki, muzyka, grafiki).
+        #[arg(long)]
+        bez_dodatkow: bool,
+    },
     /// Sprawdź, które zainstalowane gry mają nowszą wersję.
     Aktualizacje {
         /// Automatyczne aktualizacje w interfejsie graficznym: tak | nie.
@@ -271,6 +297,21 @@ async fn main() -> Result<()> {
         Polecenie::Zainstaluj { gra, system, jezyk, katalog, build } => zainstaluj(&gra, system, &jezyk, katalog, build).await,
         Polecenie::Instalator { gra, system, jezyk, katalog } => instalator(&gra, &system, &jezyk, katalog).await,
         Polecenie::Zainstalowane => zainstalowane(),
+        Polecenie::Kopia { gra, wszystkie, weryfikuj, katalog, systemy, jezyk, bez_dlc, bez_dodatkow } => {
+            let mut ust = og_core::kopia::UstawieniaKopii::z_ustawien()?;
+            if let Some(k) = katalog {
+                ust.katalog = k;
+            }
+            if let Some(s) = systemy {
+                ust.systemy = s;
+            }
+            if let Some(j) = jezyk {
+                ust.jezyk = j;
+            }
+            ust.dlc &= !bez_dlc;
+            ust.dodatki &= !bez_dodatkow;
+            kopia(gra, wszystkie, weryfikuj, ust).await
+        }
         Polecenie::Aktualizacje { auto: Some(a) } => {
             let mut u = og_core::sciezki::UstawieniaOgolne::wczytaj();
             u.auto_aktualizacje = matches!(a.as_str(), "tak" | "on" | "1");
@@ -1098,6 +1139,132 @@ async fn czat(znajomy: Option<String>, wyslij: Option<String>) -> Result<()> {
         let kto = if w.od_id == moj { "ja" } else { w.od_nazwa.as_str() };
         let kiedy = chrono::DateTime::from_timestamp(w.data, 0).map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
         println!("[{kiedy}] {kto}: {}", w.tresc);
+    }
+    Ok(())
+}
+
+/// Gry GOG z biblioteki: (id, tytuł).
+async fn gry_gog(k: &Klient) -> Result<Vec<(String, String)>> {
+    let (gry, _) = biblioteka::biblioteka(k).await?;
+    let mut v: Vec<(String, String)> = biblioteka::posiadane_gry(&gry)
+        .into_iter()
+        .filter(|g| g.wydanie.platform_id == "gog")
+        .filter_map(|g| Some((g.wydanie.external_id.clone(), g.opis.as_ref()?.tytul.clone())))
+        .collect();
+    v.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    Ok(v)
+}
+
+async fn kopia(gra: Option<String>, wszystkie: bool, weryfikuj: bool, ust: og_core::kopia::UstawieniaKopii) -> Result<()> {
+    use og_core::instalacja::Postep;
+    use og_core::kopia::{self as kp, StanKopii};
+    let k = Klient::z_dysku()?;
+    println!("Katalog kopii: {} (systemy: {}, język: {}{}{})", ust.katalog.display(), ust.systemy.join(", "), ust.jezyk,
+        if ust.dlc { ", DLC" } else { "" }, if ust.dodatki { ", dodatki" } else { "" });
+    let lista: Vec<(String, String)> = match &gra {
+        Some(g) => vec![id_gry(&k, g).await?],
+        None => gry_gog(&k).await?,
+    };
+    let kopie = kp::skanuj(&ust.katalog);
+    if weryfikuj {
+        let mut zle = 0;
+        for (id, tytul) in &lista {
+            let Some((kat, _)) = kopie.get(id) else {
+                if gra.is_some() {
+                    println!("{tytul}: brak kopii");
+                }
+                continue;
+            };
+            println!("{tytul}");
+            for w in kp::weryfikuj(kat, |_| {})? {
+                if w.ok {
+                    println!("  ✔ {}", w.sciezka);
+                } else {
+                    zle += 1;
+                    println!("  ✘ {}: {}", w.sciezka, w.powod);
+                }
+            }
+        }
+        if zle > 0 {
+            anyhow::bail!("{zle} plików kopii jest uszkodzonych lub brakuje");
+        }
+        return Ok(());
+    }
+    let posiadane = og_core::sklep::posiadane(&k).await.unwrap_or_default();
+    if gra.is_none() && !wszystkie {
+        // sam stan kopii
+        let (mut akt, mut do_pobrania) = (0, 0u64);
+        for (id, tytul) in &lista {
+            let plan = match kp::plan(&k, id, &ust, &posiadane).await {
+                Ok(p) => p,
+                Err(e) => {
+                    println!("  ?  {tytul}: {e:#}");
+                    continue;
+                }
+            };
+            let kat = kp::katalog_gry(&ust, &plan.tytul);
+            let (stan, ile) = kp::ocen(&kat, kopie.get(id).map(|(_, o)| o), &plan);
+            let znak = match stan {
+                StanKopii::Aktualna => { akt += 1; "✔ aktualna   " }
+                StanKopii::Nieaktualna => "↻ nieaktualna",
+                StanKopii::Niepelna => "◐ niepełna   ",
+                StanKopii::Brak => "· brak       ",
+                StanKopii::NiedostepnaOffline => "– bez instalatorów",
+            };
+            do_pobrania += ile;
+            println!("  {znak}  {tytul}{}", if ile > 0 { format!("  (do pobrania {})", mb(ile)) } else { String::new() });
+        }
+        println!("Aktualne kopie: {akt}/{}; do pobrania razem {}. Kopia wszystkich: og kopia --wszystkie", lista.len(), mb(do_pobrania));
+        return Ok(());
+    }
+    let mut bledy = 0;
+    for (id, tytul) in &lista {
+        let plan = match kp::plan(&k, id, &ust, &posiadane).await {
+            Ok(p) => p,
+            Err(e) => {
+                bledy += 1;
+                println!("✘ {tytul}: {e:#}");
+                continue;
+            }
+        };
+        let kat = kp::katalog_gry(&ust, &plan.tytul);
+        let (stan, ile) = kp::ocen(&kat, kopie.get(id).map(|(_, o)| o), &plan);
+        match stan {
+            StanKopii::Aktualna => {
+                println!("✔ {tytul}: kopia aktualna");
+                continue;
+            }
+            StanKopii::NiedostepnaOffline => {
+                println!("– {tytul}: brak instalatorów offline dla wybranych systemów");
+                continue;
+            }
+            _ => println!("↓ {tytul}: pobieram {} do {}", mb(ile), kat.display()),
+        }
+        let postep = Postep::default();
+        let p2 = postep.clone();
+        let raport = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                eprint!("\r  pobrano {}   ", mb(p2.bajty()));
+            }
+        });
+        let w = kp::wykonaj(&k, &plan, &ust, postep, |e| {
+            let opis = if e.system.is_empty() { e.nazwa.clone() } else { format!("{} {} {} {}", e.nazwa, e.system, e.jezyk, e.wersja) };
+            eprintln!("\r  · {opis} ({})", mb(e.rozmiar));
+        })
+        .await;
+        raport.abort();
+        eprintln!();
+        match w {
+            Ok(o) => println!("  ✔ gotowe: {} plików, {}", o.elementy.iter().map(|e| e.pliki.len()).sum::<usize>(), mb(o.rozmiar())),
+            Err(e) => {
+                bledy += 1;
+                println!("  ✘ {e:#}");
+            }
+        }
+    }
+    if bledy > 0 {
+        anyhow::bail!("{bledy} gier nie udało się skopiować");
     }
     Ok(())
 }

@@ -1,6 +1,7 @@
 //! OpenGalaxy – interfejs graficzny (Slint). Cała logika jest w og-core; tu tylko widok i zadania w tle.
 
 mod jedna_kopia;
+mod kopia_ui;
 mod jezyk;
 mod zrzut;
 
@@ -65,6 +66,7 @@ struct Stan {
     /// Otwarta rozmowa: (id znajomego, id pokoju).
     czat: Option<(String, String)>,
     sklep: Sklep,
+    kopia: kopia_ui::StanKopiiUi,
 }
 
 /// Stan strony sklepu.
@@ -1738,6 +1740,7 @@ fn main() -> Result<()> {
         wybierz_jezyk(&okno, j);
     }
     wczytaj_ustawienia(&okno);
+    kopia_ui::podlacz(&okno, &h, klient.clone(), stan.clone());
     match sciezki::UstawieniaOgolne::wczytaj().strona_startowa {
         1 => okno.set_strona(2),
         2 => {
@@ -1893,6 +1896,9 @@ fn main() -> Result<()> {
                 let Some(ok) = o.upgrade() else { return };
                 if strona == 6 && slint::Model::row_count(&ok.get_sklep_produkty()) == 0 {
                     ok.invoke_sklep_szukaj();
+                }
+                if strona == 7 {
+                    ok.invoke_kopia_wejscie();
                 }
                 let mut h = h.borrow_mut();
                 if h.0.get(h.1).is_some_and(|x| x.0 == strona) {
@@ -2601,6 +2607,15 @@ fn main() -> Result<()> {
                 let i = st.lock().unwrap().znajomi.iter().position(|z| z.pokoj.is_some());
                 if let (Some(ok), Some(i)) = (o.upgrade(), i) {
                     ok.invoke_otworz_czat(i as i32);
+                }
+            });
+        }
+        if z.strona == Some(7) {
+            // kopia instalatorów: wcześniej, żeby zdążyło się sprawdzić stan kopii
+            let o = okno.as_weak();
+            slint::Timer::single_shot(z.czas.saturating_sub(Duration::from_secs(20)), move || {
+                if let Some(ok) = o.upgrade() {
+                    ok.set_strona(7);
                 }
             });
         }

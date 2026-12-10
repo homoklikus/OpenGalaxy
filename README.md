@@ -68,6 +68,10 @@ Wine or Proton.
 - **Downloads**: one queue for installs, updates and verification with pause, cancel and reordering; speed limit with an
   optional hour window (e.g. only 22:00–08:00); automatic game updates (opt-in); official offline installers
   (`setup_*.exe` + `.bin`, `.sh`, `.pkg`) downloaded with MD5 verification.
+- **Installer backup**: a tab that keeps the offline installers of every game you own on your own disk (e.g. an
+  external drive) – Windows, Linux and/or macOS, in your language, with owned DLC and extras (manuals, soundtracks).
+  It shows which backups are missing or outdated, backs up the whole library in one queue, replaces older installer
+  versions only after the new ones are verified, and can re-check every file against GOG's MD5 checksums.
 - **Store**: GOG catalogue with prices in your currency, sales, bestsellers, new releases, genre filters and search;
   owned games are marked, wishlist can be edited; purchases are finished on gog.com in the browser.
 - **Chat** with friends: conversations, sending messages, unread counters, live updates.
@@ -96,6 +100,8 @@ Requirements: Rust (stable), a Linux desktop. Optional: Wine or Proton (Windows 
 ./og czat [<friend> [--wyslij "…"]]
 ./og sklep [<phrase>] [--promocje]
 ./og prywatnosc               # privacy settings
+./og kopia                    # backup status of every game; --wszystkie backs up the whole library
+./og kopia <game> --weryfikuj # check a game's backup files (size and MD5)
 ./og limit 5 --godziny 22-8   # speed limit (MB/s), optionally only in an hour window
 ./og aktualizacje --auto tak  # automatic game updates in the graphical client
 ```

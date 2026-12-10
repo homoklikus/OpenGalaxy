@@ -1023,50 +1023,63 @@ pub async fn pobierz_instalator(
     fs::create_dir_all(katalog)?;
     rozmiar(&d.tytul, inst.rozmiar, katalog);
     let mut wynik = Vec::new();
-    for (downlink, _) in &inst.pliki {
-        let dl: Value = k.get_json(downlink).await.context("downlink")?;
-        let url = dl["downlink"].as_str().context("downlink bez adresu")?;
-        let nazwa = url::Url::parse(url)?
-            .path_segments()
-            .and_then(|mut s| s.next_back().map(String::from))
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| format!("{product_id}-{}", wynik.len()));
-        let nazwa = dekoduj_procenty(&nazwa);
-        let cel = katalog.join(&nazwa);
-        let oczekiwane = match dl["checksum"].as_str().filter(|s| !s.is_empty()) {
-            Some(chk) => {
-                let xml = String::from_utf8_lossy(&pobierz_bajty(k, chk).await.unwrap_or_default()).to_string();
-                xml.split("md5=\"").nth(1).and_then(|s| s.split('"').next()).map(String::from)
-            }
-            None => None,
-        };
-        // plik już jest i suma się zgadza – nie pobieramy ponownie
-        let gotowy = cel.is_file() && oczekiwane.as_ref().is_some_and(|m| md5_pliku(&cel).ok().as_ref() == Some(m));
-        if !gotowy {
-            let tymczasowy = katalog.join(format!("{nazwa}.part"));
-            pobierz_do_pliku(k, url, &tymczasowy, &postep).await?;
-            if let Some(m) = &oczekiwane {
-                let mm = md5_pliku(&tymczasowy)?;
-                if &mm != m {
-                    let _ = fs::remove_file(&tymczasowy);
-                    bail!("MD5 pliku {nazwa} niezgodne ({mm} ≠ {m})");
-                }
-            }
-            fs::rename(&tymczasowy, &cel)?;
-        } else {
-            postep.przyjmij(fs::metadata(&cel)?.len()).await?;
-        }
-        #[cfg(unix)]
-        if nazwa.ends_with(".sh") {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&cel, fs::Permissions::from_mode(0o755));
-        }
-        wynik.push(PlikInstalatora { sciezka: cel, md5: oczekiwane });
+    for (i, (downlink, _)) in inst.pliki.iter().enumerate() {
+        wynik.push(pobierz_z_downlinku(k, downlink, katalog, &format!("{product_id}-{i}"), &postep).await?);
     }
     Ok(wynik)
 }
 
-fn md5_pliku(p: &Path) -> Result<String> {
+/// Pobiera jeden plik wskazany przez `downlink` API GOG (instalator, DLC, dodatek) do `katalog`,
+/// sprawdzając MD5 z pliku `checksum`. Plik już obecny z poprawną sumą nie jest pobierany ponownie.
+pub(crate) async fn pobierz_z_downlinku(k: &Klient, downlink: &str, katalog: &Path, zapasowa: &str, postep: &Postep) -> Result<PlikInstalatora> {
+    fs::create_dir_all(katalog)?;
+    let dl: Value = k.get_json(downlink).await.context("downlink")?;
+    let url = dl["downlink"].as_str().context("downlink bez adresu")?;
+    let nazwa = url::Url::parse(url)?
+        .path_segments()
+        .and_then(|mut s| s.next_back().map(String::from))
+        .filter(|n| !n.is_empty() && !n.contains('='))
+        .unwrap_or_else(|| zapasowa.to_string());
+    let nazwa = dekoduj_procenty(&nazwa);
+    let cel = katalog.join(&nazwa);
+    let oczekiwane = match dl["checksum"].as_str().filter(|s| !s.is_empty()) {
+        Some(chk) => {
+            let xml = String::from_utf8_lossy(&pobierz_bajty(k, chk).await.unwrap_or_default()).to_string();
+            xml.split("md5=\"").nth(1).and_then(|s| s.split('"').next()).map(String::from)
+        }
+        None => None,
+    };
+    // plik już jest i suma się zgadza – nie pobieramy ponownie
+    let gotowy = cel.is_file() && oczekiwane.as_ref().is_some_and(|m| md5_pliku(&cel).ok().as_ref() == Some(m));
+    if !gotowy {
+        let tymczasowy = katalog.join(format!("{nazwa}.part"));
+        pobierz_do_pliku(k, url, &tymczasowy, postep).await?;
+        if let Some(m) = &oczekiwane {
+            let mm = md5_pliku(&tymczasowy)?;
+            if &mm != m {
+                let _ = fs::remove_file(&tymczasowy);
+                bail!("MD5 pliku {nazwa} niezgodne ({mm} ≠ {m})");
+            }
+        }
+        fs::rename(&tymczasowy, &cel)?;
+    } else {
+        postep.przyjmij(fs::metadata(&cel)?.len()).await?;
+    }
+    #[cfg(unix)]
+    if nazwa.ends_with(".sh") {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&cel, fs::Permissions::from_mode(0o755));
+    }
+    Ok(PlikInstalatora { sciezka: cel, md5: oczekiwane })
+}
+
+/// Nazwa katalogu gry z tytułu (bez znaków niebezpiecznych w ścieżkach).
+pub fn nazwa_katalogu(tytul: &str) -> String {
+    let n: String = tytul.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+    n.trim().to_string()
+}
+
+pub(crate) fn md5_pliku(p: &Path) -> Result<String> {
     let mut f = fs::File::open(p)?;
     let mut c = md5::Context::new();
     let mut buf = vec![0u8; 1 << 20];

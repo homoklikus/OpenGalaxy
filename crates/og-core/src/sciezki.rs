@@ -126,6 +126,20 @@ pub struct UstawieniaOgolne {
     /// Strona po uruchomieniu: 0 biblioteka, 1 pobieranie, 2 zainstalowane.
     #[serde(default)]
     pub strona_startowa: u8,
+    /// Kopia instalatorów offline: katalog (brak = katalog instalatorów offline).
+    #[serde(default)]
+    pub kopia_katalog: Option<String>,
+    /// Systemy w kopii: "windows" | "linux" | "osx" (brak = windows i linux).
+    #[serde(default)]
+    pub kopia_systemy: Option<Vec<String>>,
+    /// Preferowany język instalatorów w kopii (kod GOG, np. "pl"; brak = "en").
+    #[serde(default)]
+    pub kopia_jezyk: Option<String>,
+    /// Dodawać do kopii posiadane DLC (domyślnie tak) i dodatki – podręczniki, muzykę itp. (domyślnie tak).
+    #[serde(default)]
+    pub kopia_dlc: Option<bool>,
+    #[serde(default)]
+    pub kopia_dodatki: Option<bool>,
 }
 
 impl UstawieniaOgolne {
@@ -177,6 +191,24 @@ impl UstawieniaOgolne {
     }
     pub fn czas_gry(&self) -> bool {
         self.czas_gry.unwrap_or(true)
+    }
+    pub fn kopia_katalog(&self) -> Option<PathBuf> {
+        match self.kopia_katalog.as_deref().filter(|k| !k.trim().is_empty()) {
+            Some(k) => Some(PathBuf::from(k)),
+            None => katalog_instalatorow().ok(),
+        }
+    }
+    pub fn kopia_systemy(&self) -> Vec<String> {
+        self.kopia_systemy.clone().unwrap_or_else(|| vec!["windows".into(), "linux".into()])
+    }
+    pub fn kopia_jezyk(&self) -> String {
+        self.kopia_jezyk.clone().filter(|j| !j.is_empty()).unwrap_or_else(|| "en".into())
+    }
+    pub fn kopia_dlc(&self) -> bool {
+        self.kopia_dlc.unwrap_or(true)
+    }
+    pub fn kopia_dodatki(&self) -> bool {
+        self.kopia_dodatki.unwrap_or(true)
     }
 }
 

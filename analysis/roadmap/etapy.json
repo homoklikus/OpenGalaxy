@@ -164,9 +164,9 @@
     "tor": "Implementacja OpenGalaxy",
     "nazwa": "Kopia instalatorów offline",
     "zakres": "osobna zakładka w kliencie: kopia zapasowa instalatorów gier z biblioteki",
-    "postep": 20,
-    "stan": "do zrobienia",
+    "postep": 90,
+    "stan": "w toku",
     "bramka": "Osobna zakładka, w której robię i utrzymuję kopię instalatorów offline całej biblioteki",
-    "gdzie": "Gotowe podstawy: pobieranie instalatorów Windows/Linux/Mac z wyborem języka, sprawdzanie MD5, pomijanie pobranych plików (og instalator, okno instalacji). Do zrobienia: zakładka „Kopia instalatorów” – lista gier ze stanem kopii (brak / aktualna / nieaktualna), wybór gier, systemów, języków, DLC i dodatków, kopiowanie całej biblioteki kolejką, wykrywanie nowszych wersji instalatorów i ich podmiana, weryfikacja istniejącej kopii, własny katalog kopii (np. dysk zewnętrzny), zajętość miejsca."
+    "gdzie": "Zakładka „Kopia instalatorów” w kliencie i og kopia: stan kopii każdej gry z biblioteki (brak / niepełna / nieaktualna / aktualna) sprawdzany w API GOG w kilka sekund, kopiowanie jednej gry albo całej biblioteki kolejką, wybór systemów (Windows/Linux/macOS), języka instalatorów, posiadanych DLC i dodatków, własny katalog kopii (np. dysk zewnętrzny), kontrola wolnego miejsca, MD5 każdego pliku, podmiana starszych wersji dopiero po sprawdzeniu nowych, weryfikacja kopii, opis kopia.json w katalogu gry. Sprawdzone na Eye of the Beholder (Windows + Linux + 2 dodatki). Zostało: test kopiowania z zakładki u właściciela."
   }
 ]

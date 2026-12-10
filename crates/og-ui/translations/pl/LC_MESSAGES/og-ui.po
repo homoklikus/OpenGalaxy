@@ -5,6 +5,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: pl\n"
 
+msgid " · DLC: {}"
+msgstr " · DLC: {}"
+
 msgid " • offline mode"
 msgstr " • tryb offline"
 
@@ -62,6 +65,9 @@ msgstr "Przygodowe"
 msgid "After signing in, copy the address of the page the browser opened (it contains code=) and paste it here."
 msgstr "Po zalogowaniu skopiuj adres strony, którą otworzyła przeglądarka (zawiera code=), i wklej go tutaj."
 
+msgid "All"
+msgstr "Wszystkie"
+
 msgid "All games ({})"
 msgstr "Wszystkie gry ({})"
 
@@ -79,6 +85,42 @@ msgstr "Zręcznościowe"
 
 msgid "Automatic game updates"
 msgstr "Automatyczne aktualizacje gier"
+
+msgid "Back up"
+msgstr "Kopiuj"
+
+msgid "Back up everything"
+msgstr "Kopiuj wszystkie"
+
+msgid "Backing up needs you to be signed in."
+msgstr "Kopiowanie wymaga zalogowania."
+
+msgid "Backing up…"
+msgstr "Kopiuję…"
+
+msgid "Backup folder"
+msgstr "Katalog kopii"
+
+msgid "Backup of {} failed: {}"
+msgstr "Kopia {} nie powiodła się: {}"
+
+msgid "Backup of {} is intact ({} files, MD5 verified)."
+msgstr "Kopia {} jest cała ({} plików, MD5 zgodne)."
+
+msgid "Backup of {}: {} damaged or missing files – back it up again."
+msgstr "Kopia {}: {} uszkodzonych lub brakujących plików – skopiuj ponownie."
+
+msgid "Backup outdated"
+msgstr "Kopia nieaktualna"
+
+msgid "Backup settings"
+msgstr "Ustawienia kopii"
+
+msgid "Backup size"
+msgstr "Rozmiar kopii"
+
+msgid "Backup up to date"
+msgstr "Kopia aktualna"
 
 msgid "Bandwidth schedule"
 msgstr "Harmonogram przepustowości"
@@ -131,8 +173,17 @@ msgstr "Sprawdź aktualizację"
 msgid "Check for updates"
 msgstr "Sprawdź aktualizacje"
 
+msgid "Check status"
+msgstr "Sprawdź stan"
+
 msgid "Checking available versions…"
 msgstr "Sprawdzam dostępne wersje…"
+
+msgid "Checking the backup needs you to be signed in."
+msgstr "Sprawdzenie kopii wymaga zalogowania."
+
+msgid "Checking the backup of {}…"
+msgstr "Sprawdzam kopię {}…"
 
 msgid "Checking…"
 msgstr "Sprawdzam…"
@@ -175,6 +226,9 @@ msgstr "Nie udało się wczytać strony gry: {}"
 
 msgid "Create account"
 msgstr "Utwórz konto"
+
+msgid "DLC you own"
+msgstr "Posiadane DLC"
 
 msgid "DRM-free"
 msgstr "Bez DRM"
@@ -241,6 +295,12 @@ msgstr "Błąd"
 
 msgid "Error: {}"
 msgstr "Błąd: {}"
+
+msgid "Every file is checked against GOG's MD5 checksum. Older installer versions are removed only after the new ones are downloaded and verified. Each game folder has a kopia.json file describing its backup."
+msgstr "Każdy plik jest sprawdzany sumą MD5 od GOG. Starsze wersje instalatorów są usuwane dopiero po pobraniu i sprawdzeniu nowych. W katalogu każdej gry plik kopia.json opisuje jej kopię."
+
+msgid "Extras"
+msgstr "Dodatki"
 
 msgid "FEATURED"
 msgstr "POLECANE"
@@ -323,6 +383,9 @@ msgstr "Strona główna"
 msgid "In library"
 msgstr "W bibliotece"
 
+msgid "Incomplete"
+msgstr "Niepełna"
+
 msgid "Indie"
 msgstr "Niezależne"
 
@@ -347,6 +410,18 @@ msgstr "Zainstalowane ({})"
 msgid "Installed {} – restart OpenGalaxy."
 msgstr "Zainstalowano {} – uruchom OpenGalaxy ponownie."
 
+msgid "Installer backup"
+msgstr "Kopia instalatorów"
+
+msgid "Installer backup finished – {} games up to date."
+msgstr "Kopiowanie instalatorów zakończone – aktualnych gier: {}."
+
+msgid "Installer language"
+msgstr "Język instalatorów"
+
+msgid "Installers of owned add-ons"
+msgstr "Instalatory kupionych dodatków"
+
 msgid "Installing requires signing in."
 msgstr "Instalacja wymaga zalogowania."
 
@@ -358,6 +433,9 @@ msgstr "Język interfejsu"
 
 msgid "Keep running in the background"
 msgstr "Kontynuuj działanie w tle"
+
+msgid "Keep the offline installers of the games you bought on your own disk – they stay yours even if GOG disappears."
+msgstr "Trzymaj instalatory offline kupionych gier na własnym dysku – zostaną Twoje, nawet gdyby GOG zniknął."
 
 msgid "Key features"
 msgstr "Najważniejsze cechy"
@@ -431,8 +509,14 @@ msgstr "Zarządzaj kontem w GOG"
 msgid "Manage game downloads, updates and offline installers."
 msgstr "Zarządzaj pobieraniem gier, aktualizacjami i instalatorami offline."
 
+msgid "Manuals, soundtracks, artwork"
+msgstr "Podręczniki, ścieżki dźwiękowe, grafiki"
+
 msgid "Message not sent: {}"
 msgstr "Nie wysłano wiadomości: {}"
+
+msgid "Missing"
+msgstr "Brakujące"
 
 msgid "Music"
 msgstr "Muzyczne"
@@ -455,6 +539,12 @@ msgstr "Nowości"
 msgid "No GOG account?"
 msgstr "Nie masz konta GOG?"
 
+msgid "No backup"
+msgstr "Brak kopii"
+
+msgid "No backup yet"
+msgstr "Jeszcze bez kopii"
+
 msgid "No changelog."
 msgstr "Brak dziennika zmian."
 
@@ -464,14 +554,23 @@ msgstr "Brak danych."
 msgid "No friends yet."
 msgstr "Nie masz jeszcze znajomych."
 
+msgid "No games match this filter."
+msgstr "Żadna gra nie pasuje do filtra."
+
 msgid "No messages yet – say hello!"
 msgstr "Nie ma jeszcze wiadomości – przywitaj się!"
 
 msgid "No notifications."
 msgstr "Brak powiadomień."
 
+msgid "No offline installers"
+msgstr "Brak instalatorów offline"
+
 msgid "No version that can be installed on Linux."
 msgstr "Brak wersji do zainstalowania na Linuksie."
+
+msgid "Not checked"
+msgstr "Niesprawdzona"
 
 msgid "Not installed ({})"
 msgstr "Niezainstalowane ({})"
@@ -562,6 +661,9 @@ msgstr "OpenGalaxy nie wysyła statystyk użycia ani telemetrii – nie ma czego
 
 msgid "OpenGalaxy version"
 msgstr "Wersja OpenGalaxy"
+
+msgid "Outdated"
+msgstr "Nieaktualne"
 
 msgid "Overview"
 msgstr "Przegląd"
@@ -767,6 +869,9 @@ msgstr "Zachowanie przy uruchamianiu"
 msgid "Status"
 msgstr "Status"
 
+msgid "Stop"
+msgstr "Zatrzymaj"
+
 msgid "Storage"
 msgstr "Pamięć"
 
@@ -821,8 +926,14 @@ msgstr "Sklep wymaga zalogowania."
 msgid "This game has no DLC."
 msgstr "Gra nie ma DLC."
 
+msgid "This game has no backup yet."
+msgstr "Ta gra nie ma jeszcze kopii."
+
 msgid "This game is from another platform – only GOG games can be installed."
 msgstr "To gra z innej platformy – instalacja tylko dla gier GOG."
+
+msgid "To download"
+msgstr "Do pobrania"
 
 msgid "Today"
 msgstr "Dzisiaj"
@@ -839,6 +950,9 @@ msgstr "Na czasie"
 msgid "Turn-based strategy"
 msgstr "Strategie turowe"
 
+msgid "Type a path (e.g. an external disk) and press Enter."
+msgstr "Wpisz ścieżkę (np. do dysku zewnętrznego) i naciśnij Enter."
+
 msgid "Uninstall"
 msgstr "Odinstaluj"
 
@@ -852,7 +966,7 @@ msgid "Up to date"
 msgstr "Aktualne"
 
 msgid "Update"
-msgstr "Aktualizacja"
+msgstr "Aktualizuj"
 
 msgid "Update available"
 msgstr "Dostępna aktualizacja"
@@ -905,6 +1019,9 @@ msgstr "Oczekuje na swoją kolej…"
 msgid "What OpenGalaxy shares with GOG – and what it never sends."
 msgstr "Co OpenGalaxy przekazuje do GOG – i czego nigdy nie wysyła."
 
+msgid "When a game has no installer in this language, the English one is used."
+msgstr "Gdy gra nie ma instalatora w tym języku, kopiowany jest angielski."
+
 msgid "When game updates are available"
 msgstr "Gdy dostępne są aktualizacje gier"
 
@@ -931,6 +1048,9 @@ msgstr "Logujesz się na stronie GOG – hasło i kod 2FA wpisujesz tylko tam. O
 
 msgid "Your GOG account in OpenGalaxy."
 msgstr "Twoje konto GOG w OpenGalaxy."
+
+msgid "Your GOG games appear here once the library has loaded (you need to be signed in)."
+msgstr "Gry GOG pojawią się tu po wczytaniu biblioteki (trzeba być zalogowanym)."
 
 msgid "Your GOG library on Linux"
 msgstr "Twoja biblioteka GOG na Linuksie"
@@ -962,6 +1082,9 @@ msgstr "linux – wersja natywna; windows – przez Wine/Proton; osx – tylko p
 msgid "no limit"
 msgstr "bez limitu"
 
+msgid "not enough free space: {} needed, {} free"
+msgstr "za mało miejsca: potrzeba {}, wolne {}"
+
 msgid "offline"
 msgstr "niedostępny"
 
@@ -979,6 +1102,9 @@ msgstr "gra nie ma zapisów w chmurze GOG"
 
 msgid "the game is not installed"
 msgstr "gra nie jest zainstalowana"
+
+msgid "to download: {}"
+msgstr "do pobrania: {}"
 
 msgid "uploaded {}, downloaded {}, conflicts {}, unchanged {}"
 msgstr "wysłane {}, pobrane {}, konflikty {}, bez zmian {}"
@@ -1012,6 +1138,9 @@ msgstr "{} elementów  •  {} pobierane, {} weryfikowane, {} w kolejce"
 
 msgid "{} items  •  {} in total"
 msgstr "{} elementów  •  {} łącznie"
+
+msgid "{} of {} · {}/s"
+msgstr "{} z {} · {}/s"
 
 msgid "{} used of {}"
 msgstr "{} zajęte z {}"

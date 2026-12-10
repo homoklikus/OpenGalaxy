@@ -53,6 +53,18 @@ export struct Zadanie {
     gotowe: bool,
 }
 
+export struct KopiaWiersz {
+    tytul: string,
+    okladka: image,
+    // 0 nieznany, 1 brak, 2 niepełna, 3 nieaktualna, 4 aktualna, 5 bez instalatorów, 6 błąd, 7 sprawdzanie
+    stan: int,
+    opis: string,
+    ma-kopie: bool,
+    w-kolejce: bool,
+    aktywny: bool,
+    postep: float,
+}
+
 export struct ProduktKafel {
     tytul: string,
     okladka: image,
@@ -577,6 +589,36 @@ export component Okno inherits Window {
     in property <[string]> systemy-wybranej;
     in-out property <int> system-indeks: 0;
     in property <[Zadanie]> zadania;
+    // kopia instalatorów
+    in property <[KopiaWiersz]> kopia-wiersze;
+    in property <int> kopia-filtr: 0;
+    in property <string> kopia-podsumowanie;
+    in property <string> kopia-do-pobrania;
+    in property <string> kopia-rozmiar;
+    in property <int> kopia-aktualne;
+    in property <int> kopia-wszystkie;
+    in property <bool> kopia-sprawdzanie;
+    in property <bool> kopia-praca;
+    in property <string> kopia-biezaca;
+    in property <string> kopia-biezaca-opis;
+    in property <float> kopia-biezaca-postep;
+    in-out property <string> kopia-katalog;
+    in-out property <bool> kopia-windows: true;
+    in-out property <bool> kopia-linux: true;
+    in-out property <bool> kopia-mac: false;
+    in-out property <bool> kopia-dlc: true;
+    in-out property <bool> kopia-dodatki: true;
+    in-out property <int> kopia-jezyk: 0;
+    in property <[string]> kopia-jezyki;
+    callback kopia-sprawdz();
+    callback kopia-wszystko();
+    callback kopia-zatrzymaj();
+    callback kopia-kopiuj(int);
+    callback kopia-weryfikuj(int);
+    callback kopia-otworz(int);
+    callback kopia-ustaw-filtr(int);
+    callback kopia-zapisz-ustawienia();
+    callback kopia-wejscie();
     in property <[Zadanie]> ukonczone;
     in property <[ZnajomyWiersz]> znajomi;
     in-out property <int> czat-znajomy: -1;
@@ -808,6 +850,7 @@ export component Okno inherits Window {
                 Nawigacja { tekst: @tr("Store"); ikona: Ikony.sklep; wybrana: root.strona == 6; klik => { root.strona = 6; } }
                 Nawigacja { tekst: @tr("Installed"); ikona: Ikony.zainstalowane; wybrana: root.strona == 1; klik => { root.strona = 1; root.filtr = 1; root.filtruj(); } }
                 Nawigacja { tekst: @tr("Downloads"); ikona: Ikony.pobieranie; wybrana: root.strona == 2; klik => { root.strona = 2; } }
+                Nawigacja { tekst: @tr("Installer backup"); ikona: Ikony.dysk; wybrana: root.strona == 7; klik => { root.strona = 7; } }
                 Rectangle { height: 14px; Kreska { width: parent.width - 12px; x: 6px; } }
                 Nawigacja { tekst: @tr("Friends"); ikona: Ikony.znajomi; wybrana: root.strona == 3; klik => { root.strona = 3; } }
                 Nawigacja { tekst: @tr("Settings"); ikona: Ikony.ustawienia; wybrana: root.strona == 4; klik => { root.strona = 4; } }
@@ -1960,6 +2003,213 @@ Rectangle { horizontal-stretch: 1; }
                                 padding-top: 4px;
                                 Ikona { y: 2px; source: Ikony.info; width: 18px; height: 18px; kolor: Paleta.tekst-slaby; }
                                 Text { text: @tr("Applies to downloads and updates. Verification and installation are not limited."); color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                }
+
+                // ========================== kopia instalatorów
+                if root.strona == 7: HorizontalLayout {
+                    horizontal-stretch: 1;
+                    max-width: 100000px;
+                    spacing: 16px;
+                    Flickable {
+                        horizontal-stretch: 1;
+                        max-width: 100000px;
+                        content-height: kop.preferred-height;
+                        kop := VerticalLayout {
+                            width: parent.width - 4px;
+                            spacing: 14px;
+                            alignment: start;
+                            HorizontalLayout {
+                                spacing: 16px;
+                                padding-top: 6px;
+                                padding-left: 10px;
+                                Ikona { y: 6px; source: Ikony.dysk; width: 34px; height: 34px; }
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    horizontal-stretch: 1;
+                                    Text { text: @tr("Installer backup"); color: Paleta.tekst; font-size: 30px; font-weight: 700; }
+                                    Text { text: @tr("Keep the offline installers of the games you bought on your own disk – they stay yours even if GOG disappears."); color: Paleta.tekst; font-size: 16px; wrap: word-wrap; }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                padding-left: 6px;
+                                for k in [
+                                    { t: @tr("Up to date"), v: root.kopia-aktualne + " / " + root.kopia-wszystkie, i: Ikony.check-okrag },
+                                    { t: @tr("To download"), v: root.kopia-do-pobrania, i: Ikony.pobieranie },
+                                    { t: @tr("Backup size"), v: root.kopia-rozmiar, i: Ikony.dysk }
+                                ]: Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 74px;
+                                    border-radius: 12px;
+                                    background: Paleta.karta;
+                                    border-width: 1px;
+                                    border-color: Paleta.ramka;
+                                    HorizontalLayout {
+                                        padding: 14px;
+                                        spacing: 12px;
+                                        Ikona { y: (parent.height - self.height) / 2; source: k.i; width: 26px; height: 26px; kolor: Paleta.akcent-jasny; }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Text { text: k.t; color: Paleta.tekst-slaby; font-size: 13px; }
+                                            Text { text: k.v; color: Paleta.tekst; font-size: 21px; font-weight: 700; }
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                padding-left: 6px;
+                                for f[i] in [@tr("All"), @tr("Missing"), @tr("Outdated"), @tr("Up to date")]: Chip {
+                                    tekst: f; wybrany: root.kopia-filtr == i;
+                                    klik => { root.kopia-ustaw-filtr(i); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Przycisk {
+                                    height: 38px; ma-ikone: true; ikona: Ikony.odswiez; rozmiar-tekstu: 14px;
+                                    tekst: root.kopia-sprawdzanie ? @tr("Checking…") : @tr("Check status");
+                                    aktywny: !root.kopia-sprawdzanie;
+                                    klik => { root.kopia-sprawdz(); }
+                                }
+                                if !root.kopia-praca: Przycisk {
+                                    height: 38px; ma-ikone: true; ikona: Ikony.pobieranie; rozmiar-tekstu: 14px; glowny: true;
+                                    tekst: @tr("Back up everything");
+                                    klik => { root.kopia-wszystko(); }
+                                }
+                                if root.kopia-praca: Przycisk {
+                                    height: 38px; ma-ikone: true; ikona: Ikony.zatrzymaj; rozmiar-tekstu: 14px;
+                                    tekst: @tr("Stop");
+                                    klik => { root.kopia-zatrzymaj(); }
+                                }
+                            }
+                            if root.kopia-wiersze.length == 0: Text {
+                                text: root.kopia-podsumowanie; color: Paleta.tekst-slaby; font-size: 14px; wrap: word-wrap;
+                            }
+                            for w[i] in root.kopia-wiersze: Rectangle {
+                                height: 76px;
+                                border-radius: 10px;
+                                background: Paleta.karta-jasna;
+                                border-width: 1px;
+                                border-color: w.aktywny ? Paleta.akcent-ramka : Paleta.ramka;
+                                HorizontalLayout {
+                                    padding: 8px;
+                                    padding-right: 12px;
+                                    spacing: 14px;
+                                    Rectangle {
+                                        width: 128px; border-radius: 6px; clip: true; background: Paleta.karta;
+                                        Image { width: 100%; height: 100%; source: w.okladka; image-fit: cover; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 4px;
+                                        Text { text: w.tytul; color: Paleta.tekst; font-size: 17px; font-weight: 600; overflow: elide; }
+                                        Text { text: w.opis; color: Paleta.tekst-slaby; font-size: 13px; overflow: elide; }
+                                    }
+                                    kv := VerticalLayout {
+                                        width: 220px;
+                                        alignment: center;
+                                        spacing: 6px;
+                                        property <color> kolor: w.stan == 4 ? Paleta.zielony : w.stan == 3 || w.stan == 2 ? Paleta.pomaranczowy : w.stan == 6 ? Paleta.czerwony : w.stan == 1 ? Paleta.tekst : Paleta.tekst-slaby;
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            Ikona {
+                                                y: (parent.height - self.height) / 2; width: 16px; height: 16px;
+                                                source: w.aktywny ? Ikony.pobieranie : w.w-kolejce ? Ikony.zegar : w.stan == 4 ? Ikony.check-okrag : w.stan == 3 ? Ikony.odswiez : w.stan == 7 ? Ikony.klepsydra : Ikony.info;
+                                                kolor: w.aktywny ? Paleta.akcent-jasny : kv.kolor;
+                                            }
+                                            Text {
+                                                text: w.aktywny ? @tr("Backing up…") : w.w-kolejce ? @tr("Queued") :
+                                                    [@tr("Not checked"), @tr("No backup"), @tr("Incomplete"), @tr("Backup outdated"), @tr("Backup up to date"), @tr("No offline installers"), @tr("Error"), @tr("Checking…")][w.stan];
+                                                color: w.aktywny ? Paleta.akcent-jasny : kv.kolor;
+                                                font-size: 15px; font-weight: 600; vertical-alignment: center;
+                                            }
+                                        }
+                                        if w.aktywny: Postep { wartosc: w.postep; }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            if w.stan != 4 && w.stan != 5 && !w.w-kolejce && !w.aktywny: Przycisk {
+                                                height: 36px; ma-ikone: true; ikona: Ikony.pobieranie; rozmiar-tekstu: 13px; glowny: w.stan == 1 || w.stan == 3 || w.stan == 2;
+                                                tekst: w.stan == 3 ? @tr("Update") : @tr("Back up");
+                                                klik => { root.kopia-kopiuj(i); }
+                                            }
+                                            if w.ma-kopie: PrzyciskIkona { width: 36px; height: 36px; ikona: Ikony.weryfikacja; rozmiar-ikony: 16px; klik => { root.kopia-weryfikuj(i); } }
+                                            if w.ma-kopie: PrzyciskIkona { width: 36px; height: 36px; ikona: Ikony.folder; rozmiar-ikony: 16px; klik => { root.kopia-otworz(i); } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // prawa kolumna kopii
+                    VerticalLayout {
+                        width: 350px;
+                        spacing: 14px;
+                        alignment: start;
+                        if root.kopia-praca: Karta {
+                            wypelnienie: 14px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Ikona { y: 2px; source: Ikony.pobieranie; width: 24px; height: 24px; kolor: Paleta.akcent-jasny; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: root.kopia-biezaca; color: Paleta.tekst; font-size: 15px; font-weight: 600; overflow: elide; }
+                                    Text { text: root.kopia-biezaca-opis; color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
+                                }
+                            }
+                            Postep { wartosc: root.kopia-biezaca-postep; height: 8px; }
+                        }
+                        Karta {
+                            tytul: @tr("Backup settings"); ma-ikone: true; ikona: Ikony.ustawienia;
+                            wypelnienie: 14px;
+                            Text { text: @tr("Backup folder"); color: Paleta.tekst; font-size: 14px; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit {
+                                    horizontal-stretch: 1; height: 36px; font-size: 13px;
+                                    text <=> root.kopia-katalog;
+                                    accepted => { root.kopia-zapisz-ustawienia(); }
+                                }
+                                PrzyciskIkona { width: 36px; height: 36px; ikona: Ikony.folder; rozmiar-ikony: 16px; klik => { root.kopia-otworz(-1); } }
+                            }
+                            Text { text: @tr("Type a path (e.g. an external disk) and press Enter."); color: Paleta.tekst-ciemny; font-size: 12px; wrap: word-wrap; }
+                            Kreska { }
+                            Text { text: @tr("Systems"); color: Paleta.tekst; font-size: 14px; }
+                            WierszPrzelacznika { tytul: "Windows"; wlaczony <=> root.kopia-windows; przelaczono => { root.kopia-zapisz-ustawienia(); } }
+                            WierszPrzelacznika { tytul: "Linux"; wlaczony <=> root.kopia-linux; przelaczono => { root.kopia-zapisz-ustawienia(); } }
+                            WierszPrzelacznika { tytul: "macOS"; wlaczony <=> root.kopia-mac; przelaczono => { root.kopia-zapisz-ustawienia(); } }
+                            Kreska { }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: @tr("Installer language"); color: Paleta.tekst; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+                                Lista {
+                                    width: 150px;
+                                    model: root.kopia-jezyki;
+                                    current-index <=> root.kopia-jezyk;
+                                    selected => { root.kopia-zapisz-ustawienia(); }
+                                }
+                            }
+                            Text { text: @tr("When a game has no installer in this language, the English one is used."); color: Paleta.tekst-ciemny; font-size: 12px; wrap: word-wrap; }
+                            Kreska { }
+                            WierszPrzelacznika { tytul: @tr("DLC you own"); opis: @tr("Installers of owned add-ons"); wlaczony <=> root.kopia-dlc; przelaczono => { root.kopia-zapisz-ustawienia(); } }
+                            WierszPrzelacznika { tytul: @tr("Extras"); opis: @tr("Manuals, soundtracks, artwork"); wlaczony <=> root.kopia-dodatki; przelaczono => { root.kopia-zapisz-ustawienia(); } }
+                        }
+                        Karta {
+                            wypelnienie: 14px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Ikona { y: 2px; source: Ikony.tarcza; width: 22px; height: 22px; kolor: Paleta.zielony; }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: @tr("Every file is checked against GOG's MD5 checksum. Older installer versions are removed only after the new ones are downloaded and verified. Each game folder has a kopia.json file describing its backup.");
+                                    color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap;
+                                }
                             }
                         }
                     }
