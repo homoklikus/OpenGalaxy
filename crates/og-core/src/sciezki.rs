@@ -27,3 +27,32 @@ pub fn dane() -> Result<PathBuf> {
 pub fn plik_konta() -> Result<PathBuf> {
     Ok(konfiguracja()?.join("konto.json"))
 }
+
+/// Ustawienia ogólne, `~/.config/opengalaxy/ustawienia.json`.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct UstawieniaOgolne {
+    /// Pokazywać znajomym, w co grasz (presence.gog.com). Domyślnie wyłączone.
+    pub obecnosc: bool,
+    /// Zgłaszać czas gry do GOG (gameplay.gog.com), jak Galaxy. Domyślnie włączone.
+    pub czas_gry: Option<bool>,
+}
+
+impl UstawieniaOgolne {
+    pub fn wczytaj() -> Self {
+        konfiguracja()
+            .ok()
+            .and_then(|k| std::fs::read(k.join("ustawienia.json")).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+    pub fn zapisz(&self) -> Result<()> {
+        let k = konfiguracja()?;
+        std::fs::create_dir_all(&k)?;
+        std::fs::write(k.join("ustawienia.json"), serde_json::to_vec_pretty(self)?)?;
+        Ok(())
+    }
+    pub fn czas_gry(&self) -> bool {
+        self.czas_gry.unwrap_or(true)
+    }
+}

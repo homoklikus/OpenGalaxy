@@ -94,6 +94,25 @@ impl Klient {
         bail!("GET {url}: autoryzacja nieudana")
     }
 
+    /// POST JSON z autoryzacją; przy 401 jedno odświeżenie tokenu. Zwraca status (sukces 2xx).
+    pub async fn post_json(&self, url: &str, cialo: &serde_json::Value) -> Result<reqwest::StatusCode> {
+        let mut t = self.tokeny().await?;
+        for proba in 0..2 {
+            let r = self.http.post(url).bearer_auth(&t.access_token).json(cialo).send().await.with_context(|| format!("POST {url}"))?;
+            let s = r.status();
+            if s == reqwest::StatusCode::UNAUTHORIZED && proba == 0 {
+                t = self.wymus_odswiezenie().await?;
+                continue;
+            }
+            if !s.is_success() {
+                let tekst = r.text().await.unwrap_or_default();
+                bail!("POST {url}: HTTP {s} {}", tekst.chars().take(200).collect::<String>());
+            }
+            return Ok(s);
+        }
+        bail!("POST {url}: autoryzacja nieudana")
+    }
+
     /// GET bez autoryzacji (usługi publiczne, np. gamesdb).
     pub async fn get_json_publiczny<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
         let r = self.http.get(url).send().await.with_context(|| format!("GET {url}"))?;

@@ -114,3 +114,22 @@ Kolejność (GalaxyClient przez GnuTLS; wszystkie z X-Instance/X-Visit, część
   zachowując tryby uniksowe i dowiązania. Wynik: `start.sh`, `gameinfo` (tytuł/wersja), gra i własny DOSBox/biblioteki w podkatalogach.
 - OpenGalaxy: `og systemy <gra>` pokazuje dostępne systemy; `og zainstaluj <gra> --system linux|windows|osx`; domyślnie linux > windows > osx.
   Znacznik `.opengalaxy.json` w katalogu gry: `{product_id, tytul, system, metoda, wersja, build_id, jezyk, pliki, bajty}`.
+
+## 8. Granie – uruchomienie, czas gry, obecność, chmura (nagrane: dwie sesje Eye of the Beholder w GOG Galaxy, 2026-12-10)
+- **Uruchomienie**: Galaxy startuje główne zadanie `playTasks[isPrimary]` z `goggame-{id}.info` (`path`, `arguments`, `workingDir` względem katalogu gry).
+  Zadania `category: tool` (np. „Graphic Mode Setup”) i `document` (PDF, URL) są dodatkowymi pozycjami menu.
+- **Obecność** (GalaxyClient, przy starcie i końcu gry): `POST presence.gog.com/users/{uid}/status`
+  start `{"application_type":"GOG Galaxy","force_update":false,"game_id":"<product_id>","version":"2.1.13.83"}` → 204,
+  koniec ten sam bez `game_id`, `force_update: true`.
+- **Czas gry** (GalaxyClient, po zamknięciu gry): `POST gameplay.gog.com/games/{product_id}/users/{uid}/sessions`
+  `{"session_date": <unix, koniec sesji>, "time": <pełne minuty>}` → 201. To przyrost: `sessions_sum.time_sum` 2 → 4 (sesja OpenGalaxy) → 5.
+  Minuty obcinane w dół (127 s → 2, ~108 s → 1). `session_date` staje się `last_played_date`.
+  Odczyt: `GET gameplay.gog.com/external_releases/gog_{id}/users/{uid}/sessions_sum` → `{last_played_date, time_sum}` (bywa chwilowo nieaktualne).
+- **Po sesji** Galaxy odświeża: `…/achievements`, `/touches`, `…/friends_recent_activity`, `sessions_sum`, `achievements_stats`.
+- **Zapisy w chmurze** (GalaxyCommunication, przed startem i po końcu gry):
+  token gry `GET auth.gog.com/token?client_id=<clientId gry>&client_secret=<clientSecret gry>&grant_type=refresh_token&refresh_token=<…>&without_new_session=1`
+  (para gry z manifestu repozytorium builda), potem `GET cloudstorage.gog.com/v1/{uid}/{clientId}?limit=10000` (nagłówek `X-Session`)
+  → lista obiektów; nagłówki `X-Container-Meta-Quota-Bytes: 209715200`, `X-Container-Object-Count`. EoB nie ma zapisów w chmurze (`[]`).
+  Lokalizacje zapisów: `remote-config.gog.com/components/galaxy_client/clients/{clientId}?component_version=2.1.13` (do rozpracowania).
+- **OpenGalaxy**: czas gry zgłaszany domyślnie (wyłączenie `og prywatnosc --czas-gry nie`), obecność domyślnie wyłączona
+  (`og prywatnosc --obecnosc tak`), niewysłane sesje czekają w `~/.local/share/opengalaxy/sesje.jsonl`. Telemetrii brak.

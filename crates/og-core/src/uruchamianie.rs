@@ -554,14 +554,7 @@ fn dopisz_ustawienia(mut plan: PlanUruchomienia, ust: &Ustawienia) -> PlanUrucho
 
 // ---------------------------------------------------------------- sesje gry
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Sesja {
-    pub product_id: String,
-    pub start: u64,
-    pub koniec: u64,
-    pub sekundy: u64,
-    pub kod_wyjscia: Option<i32>,
-}
+pub use crate::gameplay::WpisSesji as Sesja;
 
 fn teraz() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
@@ -572,8 +565,15 @@ pub fn uruchom(plan: &PlanUruchomienia, id: &str) -> Result<Sesja> {
     let start = teraz();
     let t0 = Instant::now();
     let status = plan.polecenie().status().with_context(|| format!("nie udało się uruchomić {}", plan.program.display()))?;
-    let s = Sesja { product_id: id.into(), start, koniec: teraz(), sekundy: t0.elapsed().as_secs(), kod_wyjscia: status.code() };
-    let p = sciezki::dane()?.join("sesje.jsonl");
+    let s = Sesja {
+        product_id: id.into(),
+        start,
+        koniec: teraz(),
+        sekundy: t0.elapsed().as_secs(),
+        kod_wyjscia: status.code(),
+        zgloszenie: None,
+    };
+    let p = crate::gameplay::plik_sesji()?;
     fs::create_dir_all(p.parent().unwrap())?;
     use std::io::Write;
     let mut f = fs::OpenOptions::new().create(true).append(true).open(p)?;

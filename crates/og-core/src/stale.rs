@@ -14,5 +14,6 @@ pub const LIBRARY: &str = "https://galaxy-library.gog.com";
 pub const GAMESDB: &str = "https://gamesdb.gog.com";
 pub const GAMEPLAY: &str = "https://gameplay.gog.com";
 pub const EMBED: &str = "https://embed.gog.com";
+pub const PRESENCE: &str = "https://presence.gog.com";
 
 pub const USER_AGENT: &str = concat!("OpenGalaxy/", env!("CARGO_PKG_VERSION"), " (Linux)");

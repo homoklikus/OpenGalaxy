@@ -82,6 +82,15 @@ enum Polecenie {
         #[arg(long)]
         sucho: bool,
     },
+    /// Ustawienia prywatności: obecność („gra w…” u znajomych) i zgłaszanie czasu gry.
+    Prywatnosc {
+        /// Pokazywać znajomym, w co grasz: tak | nie.
+        #[arg(long)]
+        obecnosc: Option<String>,
+        /// Zgłaszać czas gry do GOG: tak | nie.
+        #[arg(long)]
+        czas_gry: Option<String>,
+    },
     /// Diagnostyka: GET z autoryzacją, wypisuje JSON.
     Api { url: String },
     /// Biblioteka gier (galaxy-library + gamesdb).
@@ -120,8 +129,9 @@ async fn main() -> Result<()> {
         Polecenie::Zainstalowane => zainstalowane(),
         Polecenie::Runnery => runnery(),
         Polecenie::Graj { gra, system, runner, zadanie, gamemode, mangohud, dosbox, zapamietaj, sucho } => {
-            graj(&gra, system.as_deref(), runner, dosbox, zadanie.as_deref(), gamemode, mangohud, zapamietaj, sucho)
+            graj(&gra, system.as_deref(), runner, dosbox, zadanie.as_deref(), gamemode, mangohud, zapamietaj, sucho).await
         }
+        Polecenie::Prywatnosc { obecnosc, czas_gry } => prywatnosc(obecnosc, czas_gry),
         Polecenie::Api { url } => {
             let v: Value = Klient::z_dysku()?.get_json(&url).await?;
             println!("{}", serde_json::to_string_pretty(&v)?);
@@ -388,7 +398,7 @@ fn runnery() -> Result<()> {
     Ok(())
 }
 
-fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: Option<String>, zadanie: Option<&str>, gamemode: bool, mangohud: bool, zapamietaj: bool, sucho: bool) -> Result<()> {
+async fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: Option<String>, zadanie: Option<&str>, gamemode: bool, mangohud: bool, zapamietaj: bool, sucho: bool) -> Result<()> {
     use og_core::uruchamianie as u;
     let g = u::znajdz(gra, system)?;
     let id = g.znacznik.product_id.clone();
@@ -421,7 +431,21 @@ fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: Option<
         println!("  {} {} {:?}", plan.nakladki.join(" "), plan.program.display(), plan.argumenty);
         return Ok(());
     }
-    let s = u::uruchom(&plan, &id)?;
+    let og = og_core::sciezki::UstawieniaOgolne::wczytaj();
+    let k = Klient::z_dysku().ok();
+    if og.obecnosc {
+        if let Some(k) = &k {
+            if let Err(e) = og_core::gameplay::ustaw_obecnosc(k, Some(&id)).await {
+                eprintln!("Obecność: {e:#}");
+            }
+        }
+    }
+    let s = tokio::task::block_in_place(|| u::uruchom(&plan, &id))?;
+    if og.obecnosc {
+        if let Some(k) = &k {
+            let _ = og_core::gameplay::ustaw_obecnosc(k, None).await;
+        }
+    }
     if s.sekundy < 5 {
         eprintln!("Uwaga: gra zakończyła się po {} s – sprawdź komunikaty powyżej.", s.sekundy);
     }
@@ -430,6 +454,41 @@ fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: Option<
         s.sekundy / 60,
         s.sekundy % 60,
         s.kod_wyjscia.map(|k| k.to_string()).unwrap_or("-".into())
+    );
+    if og.czas_gry() {
+        match &k {
+            Some(k) => match og_core::gameplay::wyslij_zalegle(k).await {
+                Ok((0, 0)) => {}
+                Ok((w, 0)) => println!("Czas gry zgłoszony do GOG (sesji: {w})."),
+                Ok((w, z)) => println!("Czas gry: wysłano {w}, nie udało się {z} – spróbuję przy następnym uruchomieniu."),
+                Err(e) => eprintln!("Czas gry: {e:#}"),
+            },
+            None => eprintln!("Nie zalogowano – sesja zostanie zgłoszona po `og login`."),
+        }
+    }
+    Ok(())
+}
+
+fn prywatnosc(obecnosc: Option<String>, czas_gry: Option<String>) -> Result<()> {
+    let tak_nie = |s: &str| -> Result<bool> {
+        match s {
+            "tak" | "on" | "1" => Ok(true),
+            "nie" | "off" | "0" => Ok(false),
+            _ => anyhow::bail!("podaj tak albo nie"),
+        }
+    };
+    let mut u = og_core::sciezki::UstawieniaOgolne::wczytaj();
+    if let Some(o) = obecnosc {
+        u.obecnosc = tak_nie(&o)?;
+    }
+    if let Some(c) = czas_gry {
+        u.czas_gry = Some(tak_nie(&c)?);
+    }
+    u.zapisz()?;
+    println!(
+        "Obecność dla znajomych: {}\nZgłaszanie czasu gry do GOG: {}\nTelemetria: nigdy (OpenGalaxy jej nie wysyła).",
+        if u.obecnosc { "tak" } else { "nie" },
+        if u.czas_gry() { "tak" } else { "nie" }
     );
     Ok(())
 }
