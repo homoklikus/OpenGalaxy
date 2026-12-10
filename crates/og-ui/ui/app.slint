@@ -1,5 +1,5 @@
 // OpenGalaxy – interfejs (I6). Układ i kolory według docs/ui (projekty właściciela projektu).
-import { Button, LineEdit, ScrollView, ComboBox, Switch, ProgressIndicator } from "std-widgets.slint";
+import { Button, LineEdit, ScrollView, ComboBox, Switch, ProgressIndicator, SpinBox } from "std-widgets.slint";
 
 export global Paleta {
     out property <color> tlo: #0e1220;
@@ -285,6 +285,10 @@ export component Okno inherits Window {
     in-out property <bool> ust-obecnosc: false;
     in-out property <bool> ust-zasobnik: true;
     in property <string> ust-katalog;
+    in-out property <bool> ust-auto-aktualizacje: false;
+    in-out property <bool> ust-harmonogram: false;
+    in-out property <int> ust-limit-od: 8;
+    in-out property <int> ust-limit-do: 22;
     in property <[string]> runnery;
     in-out property <int> runner-indeks: 0;
 
@@ -323,7 +327,8 @@ export component Okno inherits Window {
     in-out property <int> dlg-jezyk-indeks: 0;
     in-out property <string> dlg-katalog;
     in property <string> dlg-info;
-    callback dlg-otworz(int);
+    in-out property <bool> dlg-instalator: false;
+    callback dlg-otworz(int, bool);
     callback dlg-system(string);
     callback dlg-potwierdz();
     callback zadanie-anuluj(int);
@@ -357,7 +362,27 @@ export component Okno inherits Window {
         offline => { root.offline(); }
     }
 
-    if root.zalogowany: HorizontalLayout {
+    in property <bool> mozna-wstecz;
+    in property <bool> mozna-dalej;
+    callback zmiana-strony(int);
+    callback wstecz();
+    callback dalej();
+    changed strona => { root.zmiana-strony(root.strona); }
+
+    if root.zalogowany: FocusScope {
+      init => { self.focus(); }
+      key-pressed(e) => {
+        if e.modifiers.control && (e.text == "k" || e.text == "K" || e.text == "f" || e.text == "F") {
+            szukajka.focus();
+            szukajka.select-all();
+            return accept;
+        }
+        if e.modifiers.alt && e.text == Key.LeftArrow { root.wstecz(); return accept; }
+        if e.modifiers.alt && e.text == Key.RightArrow { root.dalej(); return accept; }
+        if e.text == Key.Escape && root.dlg-widoczny { root.dlg-widoczny = false; return accept; }
+        reject
+      }
+      HorizontalLayout {
         // ---------------- pasek boczny
         Rectangle {
             width: 236px;
@@ -393,8 +418,10 @@ export component Okno inherits Window {
             // pasek górny
             HorizontalLayout {
                 spacing: 12px; height: 44px;
-                LineEdit {
-                    placeholder-text: "Szukaj gier w bibliotece…";
+                Przycisk { width: 44px; tekst: "‹"; aktywny: root.mozna-wstecz; klik => { root.wstecz(); } }
+                Przycisk { width: 44px; tekst: "›"; aktywny: root.mozna-dalej; klik => { root.dalej(); } }
+                szukajka := LineEdit {
+                    placeholder-text: "Szukaj gier w bibliotece…  (Ctrl+K)";
                     text <=> root.szukaj;
                     edited => { root.filtruj(); }
                 }
@@ -470,12 +497,13 @@ export component Okno inherits Window {
                         Text { text: root.gry[root.wybrana].tytul; color: Paleta.tekst; font-size: 20px; font-weight: 800; wrap: word-wrap; }
                         Przycisk { tekst: "Strona gry  ›"; klik => { root.otworz-strone(root.wybrana); } }
                         if root.gry[root.wybrana].zainstalowana: Przycisk { tekst: "▶  Graj"; glowny: true; klik => { root.graj(root.wybrana); } }
-                        if !root.gry[root.wybrana].zainstalowana: Przycisk { tekst: "⤓  Zainstaluj…"; glowny: true; klik => { root.dlg-otworz(root.wybrana); } }
+                        if !root.gry[root.wybrana].zainstalowana: Przycisk { tekst: "⤓  Zainstaluj…"; glowny: true; klik => { root.dlg-otworz(root.wybrana, false); } }
                         if root.gry[root.wybrana].zainstalowana: HorizontalLayout {
                             spacing: 8px;
                             Przycisk { tekst: "✓ Sprawdź pliki"; klik => { root.sprawdz(root.wybrana); } }
                             Przycisk { tekst: "↑ Aktualizuj"; klik => { root.aktualizuj(root.wybrana); } }
                         }
+                        Przycisk { tekst: "⤓ Instalator offline…"; klik => { root.dlg-otworz(root.wybrana, true); } }
                         if root.gry[root.wybrana].zainstalowana: HorizontalLayout {
                             spacing: 8px;
                             Przycisk { tekst: "📁 Folder"; klik => { root.otworz-folder(root.wybrana); } }
@@ -667,6 +695,22 @@ export component Okno inherits Window {
                 Rectangle {
                     background: Paleta.karta; border-radius: 12px; border-width: 1px; border-color: Paleta.ramka;
                     VerticalLayout { padding: 18px; spacing: 10px;
+                        Text { text: "Pobieranie"; color: Paleta.tekst; font-size: 18px; font-weight: 700; }
+                        Switch { text: "Automatycznie aktualizuj zainstalowane gry"; checked <=> root.ust-auto-aktualizacje; toggled => { root.zapisz-ustawienia(); } }
+                        HorizontalLayout { spacing: 10px; alignment: start; height: 34px;
+                            Switch { text: "Limit prędkości tylko w godzinach"; checked <=> root.ust-harmonogram; toggled => { root.zapisz-ustawienia(); } }
+                            Text { text: "od"; color: Paleta.tekst-slaby; vertical-alignment: center; }
+                            SpinBox { width: 90px; minimum: 0; maximum: 23; enabled: root.ust-harmonogram; value <=> root.ust-limit-od; edited => { root.zapisz-ustawienia(); } }
+                            Text { text: ":00  do"; color: Paleta.tekst-slaby; vertical-alignment: center; }
+                            SpinBox { width: 90px; minimum: 0; maximum: 23; enabled: root.ust-harmonogram; value <=> root.ust-limit-do; edited => { root.zapisz-ustawienia(); } }
+                            Text { text: ":00"; color: Paleta.tekst-slaby; vertical-alignment: center; }
+                        }
+                        Text { text: "Wartość limitu ustawiasz na stronie Pobieranie. Poza tymi godzinami pobieranie idzie bez limitu."; color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+                Rectangle {
+                    background: Paleta.karta; border-radius: 12px; border-width: 1px; border-color: Paleta.ramka;
+                    VerticalLayout { padding: 18px; spacing: 10px;
                         Text { text: "Informacje o aplikacji"; color: Paleta.tekst; font-size: 18px; font-weight: 700; }
                         Pole { nazwa: "Wersja OpenGalaxy"; wartosc: root.wersja; }
                         Pole { nazwa: "Aktualizacje"; wartosc: "wydania na GitHubie (homoklikus/OpenGalaxy)"; }
@@ -679,6 +723,7 @@ export component Okno inherits Window {
                 HorizontalLayout { alignment: start; Przycisk { width: 160px; tekst: "Wyloguj"; klik => { root.wyloguj(); } } }
             }
         }
+      }
     }
 
     // okno instalacji
@@ -691,7 +736,7 @@ export component Okno inherits Window {
             TouchArea { }
             VerticalLayout {
                 padding: 22px; spacing: 10px;
-                Text { text: "Zainstaluj – " + root.dlg-tytul; color: Paleta.tekst; font-size: 20px; font-weight: 800; overflow: elide; }
+                Text { text: (root.dlg-instalator ? "Instalator offline – " : "Zainstaluj – ") + root.dlg-tytul; color: Paleta.tekst; font-size: 20px; font-weight: 800; overflow: elide; }
                 Text { text: "Wersja systemu"; color: Paleta.tekst-slaby; }
                 ComboBox {
                     model: root.dlg-systemy;
@@ -705,7 +750,7 @@ export component Okno inherits Window {
                 Text { text: root.dlg-info; color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
                 HorizontalLayout { spacing: 10px; alignment: end;
                     Przycisk { width: 120px; tekst: "Anuluj"; klik => { root.dlg-widoczny = false; } }
-                    Przycisk { width: 190px; tekst: "Rozpocznij instalację"; glowny: true; aktywny: root.dlg-systemy.length > 0; klik => { root.dlg-potwierdz(); } }
+                    Przycisk { width: 190px; tekst: root.dlg-instalator ? "Pobierz instalator" : "Rozpocznij instalację"; glowny: true; aktywny: root.dlg-systemy.length > 0; klik => { root.dlg-potwierdz(); } }
                 }
             }
         }

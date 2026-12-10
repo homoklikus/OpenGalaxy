@@ -55,8 +55,26 @@ enum Polecenie {
         #[arg(long)]
         build: Option<String>,
     },
+    /// Pobierz oficjalny instalator offline (bez instalowania), ze sprawdzeniem MD5.
+    Instalator {
+        /// Id produktu, klucz (gog_…) albo fragment tytułu.
+        gra: String,
+        /// windows | linux | osx (domyślnie windows).
+        #[arg(long, default_value = "windows")]
+        system: String,
+        /// Język (np. en-US, pl-PL).
+        #[arg(long, default_value = "en-US")]
+        jezyk: String,
+        /// Katalog bazowy (domyślnie ~/Games/OpenGalaxy/Installers); pliki trafiają do podkatalogu z tytułem gry.
+        #[arg(long)]
+        katalog: Option<std::path::PathBuf>,
+    },
     /// Sprawdź, które zainstalowane gry mają nowszą wersję.
-    Aktualizacje,
+    Aktualizacje {
+        /// Automatyczne aktualizacje w interfejsie graficznym: tak | nie.
+        #[arg(long)]
+        auto: Option<String>,
+    },
     /// Zaktualizuj grę (pobiera tylko zmienione pliki).
     Aktualizuj {
         /// Gra; bez niej – wszystkie z dostępną aktualizacją.
@@ -154,7 +172,12 @@ enum Polecenie {
         dziennik: bool,
     },
     /// Limit prędkości pobierania w MB/s (0 = bez limitu); bez argumentu pokazuje obecny.
-    Limit { mb: Option<u64> },
+    Limit {
+        mb: Option<u64>,
+        /// Limit tylko w tych godzinach, np. 8-22 albo 22-6; „zawsze” = przez całą dobę.
+        #[arg(long)]
+        godziny: Option<String>,
+    },
     /// Ustawienia prywatności: obecność („gra w…” u znajomych) i zgłaszanie czasu gry.
     Prywatnosc {
         /// Pokazywać znajomym, w co grasz: tak | nie.
@@ -183,17 +206,32 @@ enum Polecenie {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    og_core::instalacja::ustaw_limit(og_core::sciezki::UstawieniaOgolne::wczytaj().limit_pobierania_mb * 1024 * 1024);
+    og_core::instalacja::stosuj_limit_z_ustawien();
     match cli.polecenie {
-        Polecenie::Limit { mb } => {
+        Polecenie::Limit { mb, godziny } => {
             let mut u = og_core::sciezki::UstawieniaOgolne::wczytaj();
             if let Some(mb) = mb {
                 u.limit_pobierania_mb = mb;
-                u.zapisz()?;
             }
+            if let Some(g) = godziny {
+                if g == "zawsze" {
+                    (u.limit_od, u.limit_do) = (None, None);
+                } else {
+                    let (a, b) = g.split_once('-').ok_or_else(|| anyhow::anyhow!("podaj godziny jako OD-DO, np. 8-22"))?;
+                    let (a, b): (u8, u8) = (a.trim().parse()?, b.trim().parse()?);
+                    if a > 23 || b > 23 {
+                        anyhow::bail!("godziny 0–23");
+                    }
+                    (u.limit_od, u.limit_do) = (Some(a), Some(b));
+                }
+            }
+            u.zapisz()?;
             match u.limit_pobierania_mb {
                 0 => println!("Limit prędkości pobierania: brak."),
-                n => println!("Limit prędkości pobierania: {n} MB/s."),
+                n => match (u.limit_od, u.limit_do) {
+                    (Some(a), Some(b)) if a != b => println!("Limit prędkości pobierania: {n} MB/s w godzinach {a:02}:00–{b:02}:00 (teraz: {}).", match u.limit_teraz() { 0 => "bez limitu".to_string(), x => format!("{x} MB/s") }),
+                    _ => println!("Limit prędkości pobierania: {n} MB/s (całą dobę)."),
+                },
             }
             Ok(())
         }
@@ -215,8 +253,16 @@ async fn main() -> Result<()> {
         Polecenie::Ja => ja().await,
         Polecenie::Systemy { gra, buildy } => systemy(&gra, buildy).await,
         Polecenie::Zainstaluj { gra, system, jezyk, katalog, build } => zainstaluj(&gra, system, &jezyk, katalog, build).await,
+        Polecenie::Instalator { gra, system, jezyk, katalog } => instalator(&gra, &system, &jezyk, katalog).await,
         Polecenie::Zainstalowane => zainstalowane(),
-        Polecenie::Aktualizacje => aktualizacje().await,
+        Polecenie::Aktualizacje { auto: Some(a) } => {
+            let mut u = og_core::sciezki::UstawieniaOgolne::wczytaj();
+            u.auto_aktualizacje = matches!(a.as_str(), "tak" | "on" | "1");
+            u.zapisz()?;
+            println!("Automatyczne aktualizacje gier: {}.", if u.auto_aktualizacje { "włączone" } else { "wyłączone" });
+            Ok(())
+        }
+        Polecenie::Aktualizacje { auto: None } => aktualizacje().await,
         Polecenie::Aktualizuj { gra, system } => aktualizuj(gra, system.as_deref()).await,
         Polecenie::Sprawdz { gra, system } => {
             let g = og_core::uruchamianie::znajdz(&gra, system.as_deref())?;
@@ -446,6 +492,38 @@ async fn systemy(gra: &str, wszystkie_buildy: bool) -> Result<()> {
         d.systemy().iter().map(|s| s.cs()).collect::<Vec<_>>(),
         d.domyslny().map(|s| s.cs())
     );
+    Ok(())
+}
+
+async fn instalator(gra: &str, system: &str, jezyk: &str, katalog: Option<std::path::PathBuf>) -> Result<()> {
+    use og_core::instalacja::{self, Postep};
+    let k = Klient::z_dysku()?;
+    let (id, _) = id_gry(&k, gra).await?;
+    let postep = Postep::default();
+    let calosc = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let (p2, c2) = (postep.clone(), calosc.clone());
+    let raport = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let c = c2.load(std::sync::atomic::Ordering::Relaxed);
+            if c > 0 {
+                eprint!("\r  pobrano {} / {} ({:.0}%)   ", mb(p2.bajty()), mb(c), p2.bajty() as f64 * 100.0 / c as f64);
+            }
+        }
+    });
+    let wynik = instalacja::pobierz_instalator(&k, &id, system, jezyk, katalog.as_deref(), postep, |tytul, r, kat| {
+        calosc.store(r, std::sync::atomic::Ordering::Relaxed);
+        println!("Pobieram instalator offline {tytul} ({system}, {}) do {}", mb(r), kat.display());
+    })
+    .await;
+    raport.abort();
+    eprintln!();
+    for p in wynik? {
+        match &p.md5 {
+            Some(m) => println!("  ✔ {}  (MD5 {m} zgodne z GOG)", p.sciezka.display()),
+            None => println!("  · {}  (GOG nie podaje sumy MD5)", p.sciezka.display()),
+        }
+    }
     Ok(())
 }
 

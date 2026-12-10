@@ -86,6 +86,30 @@ pub struct Dostepnosc {
 }
 
 impl Dostepnosc {
+    /// Systemy, dla których GOG ma instalatory offline (windows | linux | osx).
+    pub fn systemy_instalatorow(&self) -> Vec<String> {
+        let mut v: Vec<String> = Vec::new();
+        for i in &self.instalatory {
+            let s = if i.system == "mac" { "osx".to_string() } else { i.system.clone() };
+            if !v.contains(&s) {
+                v.push(s);
+            }
+        }
+        v
+    }
+
+    /// Języki instalatorów offline danego systemu.
+    pub fn jezyki_instalatorow(&self, system: &str) -> Vec<String> {
+        let system = if system == "osx" { "mac" } else { system };
+        let mut v: Vec<String> = Vec::new();
+        for i in self.instalatory.iter().filter(|i| i.system == system) {
+            if !v.contains(&i.jezyk) {
+                v.push(i.jezyk.clone());
+            }
+        }
+        v
+    }
+
     /// Systemy, które OpenGalaxy umie zainstalować.
     pub fn systemy(&self) -> Vec<System> {
         let mut v = Vec::new();
@@ -937,6 +961,111 @@ async fn pobierz_do_pliku(k: &Klient, url: &str, cel: &Path, postep: &Postep) ->
     Ok(())
 }
 
+/// Plik instalatora offline; `md5` – suma sprawdzona z danymi GOG (brak, gdy GOG jej nie podaje).
+#[derive(Clone, Debug)]
+pub struct PlikInstalatora {
+    pub sciezka: PathBuf,
+    pub md5: Option<String>,
+}
+
+/// Dekoduje `%XX` w nazwie pliku z adresu (np. `%28` → `(`).
+fn dekoduj_procenty(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut w = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Some(Ok(x)) = s.get(i + 1..i + 3).map(|h| u8::from_str_radix(h, 16)) {
+                w.push(x);
+                i += 3;
+                continue;
+            }
+        }
+        w.push(b[i]);
+        i += 1;
+    }
+    let n = String::from_utf8_lossy(&w).to_string();
+    // bez separatorów ścieżek w nazwie
+    n.replace(['/', '\\'], "_")
+}
+
+/// Pobiera oficjalne instalatory offline (np. `setup_*.exe` + `.bin` dla Windows, `.sh` dla Linux,
+/// `.pkg` dla macOS) do `katalog`, sprawdzając MD5 z pliku `checksum`, gdy GOG go udostępnia.
+/// Zwraca listę zapisanych plików.
+pub async fn pobierz_instalator(
+    k: &Klient,
+    product_id: &str,
+    system: &str,
+    jezyk: &str,
+    katalog: Option<&Path>,
+    postep: Postep,
+    mut rozmiar: impl FnMut(&str, u64, &Path),
+) -> Result<Vec<PlikInstalatora>> {
+    let d = dostepnosc(k, product_id).await?;
+    let system = if system == "osx" { "mac" } else { system };
+    let jez = jezyk.split('-').next().unwrap_or("en");
+    let inst = d
+        .instalatory
+        .iter()
+        .filter(|i| i.system == system)
+        .find(|i| i.jezyk == jez)
+        .or_else(|| d.instalatory.iter().find(|i| i.system == system && i.jezyk == "en"))
+        .or_else(|| d.instalatory.iter().find(|i| i.system == system))
+        .with_context(|| format!("brak instalatora offline dla systemu {system}"))?
+        .clone();
+    let nazwa_kat: String = d.tytul.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+    let katalog = match katalog {
+        Some(k) => k.to_path_buf(),
+        None => katalog_instalatorow()?,
+    }
+    .join(nazwa_kat.trim());
+    let katalog = katalog.as_path();
+    fs::create_dir_all(katalog)?;
+    rozmiar(&d.tytul, inst.rozmiar, katalog);
+    let mut wynik = Vec::new();
+    for (downlink, _) in &inst.pliki {
+        let dl: Value = k.get_json(downlink).await.context("downlink")?;
+        let url = dl["downlink"].as_str().context("downlink bez adresu")?;
+        let nazwa = url::Url::parse(url)?
+            .path_segments()
+            .and_then(|mut s| s.next_back().map(String::from))
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| format!("{product_id}-{}", wynik.len()));
+        let nazwa = dekoduj_procenty(&nazwa);
+        let cel = katalog.join(&nazwa);
+        let oczekiwane = match dl["checksum"].as_str().filter(|s| !s.is_empty()) {
+            Some(chk) => {
+                let xml = String::from_utf8_lossy(&pobierz_bajty(k, chk).await.unwrap_or_default()).to_string();
+                xml.split("md5=\"").nth(1).and_then(|s| s.split('"').next()).map(String::from)
+            }
+            None => None,
+        };
+        // plik już jest i suma się zgadza – nie pobieramy ponownie
+        let gotowy = cel.is_file() && oczekiwane.as_ref().is_some_and(|m| md5_pliku(&cel).ok().as_ref() == Some(m));
+        if !gotowy {
+            let tymczasowy = katalog.join(format!("{nazwa}.part"));
+            pobierz_do_pliku(k, url, &tymczasowy, &postep).await?;
+            if let Some(m) = &oczekiwane {
+                let mm = md5_pliku(&tymczasowy)?;
+                if &mm != m {
+                    let _ = fs::remove_file(&tymczasowy);
+                    bail!("MD5 pliku {nazwa} niezgodne ({mm} ≠ {m})");
+                }
+            }
+            fs::rename(&tymczasowy, &cel)?;
+        } else {
+            postep.przyjmij(fs::metadata(&cel)?.len()).await?;
+        }
+        #[cfg(unix)]
+        if nazwa.ends_with(".sh") {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&cel, fs::Permissions::from_mode(0o755));
+        }
+        wynik.push(PlikInstalatora { sciezka: cel, md5: oczekiwane });
+    }
+    Ok(wynik)
+}
+
 fn md5_pliku(p: &Path) -> Result<String> {
     let mut f = fs::File::open(p)?;
     let mut c = md5::Context::new();
@@ -1196,6 +1325,24 @@ pub fn odinstaluj(gra: &crate::uruchamianie::Zainstalowana, wszystko: bool) -> R
 }
 
 /// Domyślny katalog gier OpenGalaxy: `~/Games/OpenGalaxy`.
+/// Ustawia limit prędkości według ustawień (z harmonogramem godzinowym) i co minutę go odświeża.
+/// Wywołać raz, wewnątrz środowiska tokio.
+pub fn stosuj_limit_z_ustawien() {
+    let teraz = || crate::sciezki::UstawieniaOgolne::wczytaj().limit_teraz() * 1024 * 1024;
+    ustaw_limit(teraz());
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            ustaw_limit(teraz());
+        }
+    });
+}
+
+/// Domyślny katalog bazowy instalatorów offline (`~/Games/OpenGalaxy/Installers`).
+pub fn katalog_instalatorow() -> Result<PathBuf> {
+    Ok(katalog_domyslny()?.join("Installers"))
+}
+
 pub fn katalog_domyslny() -> Result<PathBuf> {
     let dom = directories::BaseDirs::new().context("brak katalogu domowego")?.home_dir().to_path_buf();
     Ok(dom.join("Games").join("OpenGalaxy"))
@@ -1204,6 +1351,12 @@ pub fn katalog_domyslny() -> Result<PathBuf> {
 #[cfg(test)]
 mod testy {
     use super::*;
+
+    #[test]
+    fn procenty_w_nazwie() {
+        assert_eq!(super::dekoduj_procenty("setup_x_1.7_%2828044%29.exe"), "setup_x_1.7_(28044).exe");
+        assert_eq!(super::dekoduj_procenty("a%2Fb%zz%"), "a_b%zz%");
+    }
 
     #[test]
     fn cdn_fastly_i_gcore() {

@@ -44,6 +44,15 @@ pub struct UstawieniaOgolne {
     pub limit_pobierania_mb: u64,
     /// Zamykanie okna chowa je do zasobnika systemowego (pobieranie i synchronizacja trwają dalej). Domyślnie tak.
     pub zasobnik: Option<bool>,
+    /// Automatycznie kolejkować aktualizacje zainstalowanych gier. Domyślnie wyłączone.
+    #[serde(default)]
+    pub auto_aktualizacje: bool,
+    /// Limit prędkości obowiązuje tylko w godzinach [od, do) czasu lokalnego (np. 8–22);
+    /// brak = przez całą dobę.
+    #[serde(default)]
+    pub limit_od: Option<u8>,
+    #[serde(default)]
+    pub limit_do: Option<u8>,
 }
 
 impl UstawieniaOgolne {
@@ -60,6 +69,21 @@ impl UstawieniaOgolne {
         std::fs::write(k.join("ustawienia.json"), serde_json::to_vec_pretty(self)?)?;
         Ok(())
     }
+    /// Limit (MB/s) obowiązujący o danej godzinie lokalnej, z uwzględnieniem harmonogramu.
+    pub fn limit_o_godzinie(&self, godzina: u8) -> u64 {
+        match (self.limit_od, self.limit_do) {
+            (Some(od), Some(d)) if od != d => {
+                let w_oknie = if od < d { godzina >= od && godzina < d } else { godzina >= od || godzina < d };
+                if w_oknie { self.limit_pobierania_mb } else { 0 }
+            }
+            _ => self.limit_pobierania_mb,
+        }
+    }
+    /// Limit (MB/s) obowiązujący teraz.
+    pub fn limit_teraz(&self) -> u64 {
+        use chrono::Timelike;
+        self.limit_o_godzinie(chrono::Local::now().hour() as u8)
+    }
     pub fn zasobnik(&self) -> bool {
         self.zasobnik.unwrap_or(true)
     }
@@ -71,5 +95,25 @@ impl UstawieniaOgolne {
     }
     pub fn czas_gry(&self) -> bool {
         self.czas_gry.unwrap_or(true)
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::UstawieniaOgolne;
+
+    #[test]
+    fn harmonogram_limitu() {
+        let mut u = UstawieniaOgolne { limit_pobierania_mb: 5, ..Default::default() };
+        assert_eq!(u.limit_o_godzinie(3), 5);
+        (u.limit_od, u.limit_do) = (Some(8), Some(22));
+        assert_eq!(u.limit_o_godzinie(8), 5);
+        assert_eq!(u.limit_o_godzinie(21), 5);
+        assert_eq!(u.limit_o_godzinie(22), 0);
+        assert_eq!(u.limit_o_godzinie(3), 0);
+        (u.limit_od, u.limit_do) = (Some(22), Some(6));
+        assert_eq!(u.limit_o_godzinie(23), 5);
+        assert_eq!(u.limit_o_godzinie(2), 5);
+        assert_eq!(u.limit_o_godzinie(12), 0);
     }
 }

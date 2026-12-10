@@ -19,6 +19,7 @@ futures.workspace = true
 httpdate.workspace = true
 flate2.workspace = true
 md5.workspace = true
+chrono.workspace = true
 zip.workspace = true
 prost.workspace = true
 sha2.workspace = true

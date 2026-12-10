@@ -68,11 +68,14 @@ struct Zad {
     opis: String,
     ulamek: f32,
     calosc: u64,
+    /// Tylko pobranie instalatora offline (bez instalowania).
+    instalator: bool,
 }
 
 impl Zad {
     fn wiersz(&self) -> Zadanie {
         let rodzaj = match self.tryb {
+            _ if self.instalator => "Instalator offline",
             Tryb::Instalacja => "Instalacja",
             Tryb::Aktualizacja => "Aktualizacja",
             Tryb::Naprawa => "Sprawdzanie plików",
@@ -345,10 +348,19 @@ async fn przeladuj(k: Option<Arc<Klient>>, okno: Weak<Okno>, stan: Wspolny) {
                         .iter()
                         .flat_map(|w| w.instalacje.iter().map(|i| (w.id.clone(), i.clone())))
                         .collect();
+                    let auto = sciezki::UstawieniaOgolne::wczytaj().auto_aktualizacje;
                     for (id, g) in inst {
                         if let Ok(Some(wersja)) = instalacja::dostepna_aktualizacja(&k2, &g).await {
+                            let mut do_aktualizacji = None;
                             for w in s2.lock().unwrap().wpisy.iter_mut().filter(|w| w.id == id) {
                                 w.aktualizacja = Some(wersja.clone());
+                                do_aktualizacji = Some(w.clone());
+                            }
+                            // raz na sesję: nieudana aktualizacja nie wraca do kolejki w pętli
+                            let juz = s2.lock().unwrap().kolejka.iter().any(|z| z.wpis.id == id && z.system == g.znacznik.system && z.tryb == Tryb::Aktualizacja);
+                            if auto && !juz && let Some(w) = do_aktualizacji {
+                                let zad = nowe_zad(w, Tryb::Aktualizacja, g.znacznik.system.clone(), "en-US".into(), None, false);
+                                dodaj_zad_bez_przelaczania(&tokio::runtime::Handle::current(), k2.clone(), o2.clone(), s2.clone(), zad);
                             }
                         }
                     }
@@ -377,27 +389,54 @@ fn do_kolejki_z(
     jezyk: String,
     katalog: Option<PathBuf>,
 ) {
+    dodaj_zad(rt, k, okno, stan, nowe_zad(wpis, tryb, system, jezyk, katalog, false));
+}
+
+fn nowe_zad(wpis: Wpis, tryb: Tryb, system: String, jezyk: String, katalog: Option<PathBuf>, instalator: bool) -> Zad {
+    Zad {
+        wpis,
+        tryb,
+        system,
+        jezyk,
+        katalog,
+        postep: Postep::default(),
+        stan: StanZad::Oczekuje,
+        opis: "Oczekuje na swoją kolej…".into(),
+        ulamek: 0.0,
+        calosc: 0,
+        instalator,
+    }
+}
+
+fn dodaj_zad(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, zad: Zad) {
+    dodaj_zad_z(rt, k, okno, stan, zad, true);
+}
+
+/// Jak `dodaj_zad`, ale bez przełączania na stronę Pobieranie (np. automatyczne aktualizacje).
+fn dodaj_zad_bez_przelaczania(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, zad: Zad) {
+    dodaj_zad_z(rt, k, okno, stan, zad, false);
+}
+
+fn dodaj_zad_z(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, zad: Zad, pokaz: bool) {
     let start = {
         let mut s = stan.lock().unwrap();
-        if s.kolejka.iter().any(|z| z.wpis.id == wpis.id && z.system == system && matches!(z.stan, StanZad::Oczekuje | StanZad::Pobiera)) {
+        if s.kolejka.iter().any(|z| {
+            z.wpis.id == zad.wpis.id
+                && z.system == zad.system
+                && z.instalator == zad.instalator
+                && matches!(z.stan, StanZad::Oczekuje | StanZad::Pobiera)
+        }) {
             false
         } else {
-            s.kolejka.push(Zad {
-                wpis,
-                tryb,
-                system,
-                jezyk,
-                katalog,
-                postep: Postep::default(),
-                stan: StanZad::Oczekuje,
-                opis: "Oczekuje na swoją kolej…".into(),
-                ulamek: 0.0,
-                calosc: 0,
-            });
+            s.kolejka.push(zad);
             !std::mem::replace(&mut s.pracownik, true)
         }
     };
-    w_interfejsie(&okno, &stan, |o| o.set_strona(2));
+    if pokaz {
+        w_interfejsie(&okno, &stan, |o| o.set_strona(2));
+    } else {
+        w_interfejsie(&okno, &stan, |_| {});
+    }
     if start {
         rt.spawn(pracownik_kolejki(k, okno, stan));
     }
@@ -467,6 +506,40 @@ async fn wykonaj_zadanie(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, z: Zad
         calosc.store(p.do_pobrania.max(1), std::sync::atomic::Ordering::Relaxed);
     };
     let wpis = &z.wpis;
+    if z.instalator {
+        let c3 = calosc.clone();
+        let w = instalacja::pobierz_instalator(&k, &wpis.id, &z.system, &z.jezyk, z.katalog.as_deref(), postep.clone(), |_, r, _| {
+            c3.store(r.max(1), std::sync::atomic::Ordering::Relaxed);
+        })
+        .await;
+        raport.abort();
+        let anulowane = postep.anulowane();
+        let opis = match &w {
+            Ok(p) => format!(
+                "Gotowe: {} plik(ów), MD5 sprawdzone: {}, w {}",
+                p.len(),
+                p.iter().filter(|x| x.md5.is_some()).count(),
+                p.first().and_then(|x| x.sciezka.parent()).map(|x| x.display().to_string()).unwrap_or_default()
+            ),
+            Err(_) if anulowane => "Anulowano.".into(),
+            Err(e) => format!("Błąd: {e:#}"),
+        };
+        zmien_zad(&stan, &postep, |zz| {
+            zz.stan = if w.is_ok() { StanZad::Gotowe } else if anulowane { StanZad::Anulowane } else { StanZad::Blad };
+            zz.ulamek = if w.is_ok() { 1.0 } else { zz.ulamek };
+            zz.opis = opis.clone();
+        });
+        if let Ok(p) = &w
+            && let Some(kat) = p.first().and_then(|x| x.sciezka.parent())
+        {
+            let _ = std::process::Command::new("xdg-open").arg(kat).spawn();
+        }
+        if !anulowane {
+            powiadom(&okno, format!("{}: {opis}", wpis.tytul));
+        }
+        w_interfejsie(&okno, &stan, |_| {});
+        return;
+    }
     let wynik = match z.tryb {
         Tryb::Instalacja => {
             let baza = z.katalog.clone().unwrap_or_else(|| instalacja::katalog_domyslny().unwrap_or_else(|_| PathBuf::from(".")));
@@ -618,7 +691,11 @@ const LIMITY_MB: [u64; 7] = [0, 1, 2, 5, 10, 25, 50];
 
 fn wczytaj_ustawienia(okno: &Okno) {
     let u = sciezki::UstawieniaOgolne::wczytaj();
-    instalacja::ustaw_limit(u.limit_pobierania_mb * 1024 * 1024);
+    instalacja::ustaw_limit(u.limit_teraz() * 1024 * 1024);
+    okno.set_ust_auto_aktualizacje(u.auto_aktualizacje);
+    okno.set_ust_harmonogram(u.limit_od.is_some() && u.limit_do.is_some());
+    okno.set_ust_limit_od(u.limit_od.unwrap_or(8) as i32);
+    okno.set_ust_limit_do(u.limit_do.unwrap_or(22) as i32);
     okno.set_limit_indeks(LIMITY_MB.iter().position(|&x| x == u.limit_pobierania_mb).unwrap_or(0) as i32);
     okno.set_ust_czas_gry(u.czas_gry());
     okno.set_ust_chmura(u.chmura());
@@ -835,6 +912,10 @@ fn main() -> Result<()> {
     let klient: Rc<RefCell<Option<Arc<Klient>>>> = Rc::new(RefCell::new(None));
 
     wczytaj_ustawienia(&okno);
+    {
+        let _w = h.enter();
+        instalacja::stosuj_limit_z_ustawien();
+    }
     okno.set_wersja(og_core::samoaktualizacja::wersja_biezaca().into());
     {
         let (o, h2) = (okno.as_weak(), h.clone());
@@ -959,6 +1040,63 @@ fn main() -> Result<()> {
         });
     }
     {
+        // historia nawigacji: (strona, wybrana gra), indeks bieżącej pozycji
+        let historia: Rc<RefCell<(Vec<(i32, i32)>, usize)>> = Rc::new(RefCell::new((vec![(0, -1)], 0)));
+        let przejdz = |ok: &Okno, (strona, wybrana): (i32, i32)| {
+            match strona {
+                0 | 1 => {
+                    ok.set_strona(strona);
+                    ok.set_filtr(strona);
+                    ok.invoke_filtruj();
+                }
+                5 if wybrana >= 0 => ok.invoke_otworz_strone(wybrana),
+                5 => ok.set_strona(0),
+                s => ok.set_strona(s),
+            }
+        };
+        let odswiez_przyciski = |ok: &Okno, h: &(Vec<(i32, i32)>, usize)| {
+            ok.set_mozna_wstecz(h.1 > 0);
+            ok.set_mozna_dalej(h.1 + 1 < h.0.len());
+        };
+        {
+            let (o, h) = (okno.as_weak(), historia.clone());
+            okno.on_zmiana_strony(move |strona| {
+                let Some(ok) = o.upgrade() else { return };
+                let mut h = h.borrow_mut();
+                if h.0.get(h.1).is_some_and(|x| x.0 == strona) {
+                    // przejście z historii (wstecz/dalej) – nie zapisujemy ponownie
+                } else {
+                    let i = h.1 + 1;
+                    h.0.truncate(i);
+                    h.0.push((strona, ok.get_wybrana()));
+                    if h.0.len() > 50 {
+                        h.0.remove(0);
+                    }
+                    h.1 = h.0.len() - 1;
+                }
+                odswiez_przyciski(&ok, &h);
+            });
+        }
+        for kierunek in [-1i32, 1] {
+            let (o, h) = (okno.as_weak(), historia.clone());
+            let f = move || {
+                let Some(ok) = o.upgrade() else { return };
+                let cel = {
+                    let mut h = h.borrow_mut();
+                    let i = h.1 as i32 + kierunek;
+                    if i < 0 || i as usize >= h.0.len() {
+                        return;
+                    }
+                    h.1 = i as usize;
+                    odswiez_przyciski(&ok, &h);
+                    h.0[h.1]
+                };
+                przejdz(&ok, cel);
+            };
+            if kierunek < 0 { okno.on_wstecz(f) } else { okno.on_dalej(f) }
+        }
+    }
+    {
         let (o, st) = (okno.as_weak(), stan.clone());
         okno.on_filtruj(move || {
             if let Some(ok) = o.upgrade() {
@@ -1070,12 +1208,12 @@ fn main() -> Result<()> {
             let Some(w) = wpis_wybrany(&st, i) else { return };
             ok.set_wybrana(i);
             ok.invoke_wybierz(i);
-            if w.instalacje.is_empty() { ok.invoke_dlg_otworz(i) } else { ok.invoke_graj(i) }
+            if w.instalacje.is_empty() { ok.invoke_dlg_otworz(i, false) } else { ok.invoke_graj(i) }
         });
     }
     {
         let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
-        okno.on_dlg_otworz(move |i| {
+        okno.on_dlg_otworz(move |i, tylko_instalator| {
             let (Some(ok), Some(w)) = (o.upgrade(), wpis_wybrany(&st, i)) else { return };
             if !w.gog {
                 powiadom(&o, "To gra z innej platformy – instalacja tylko dla gier GOG.".into());
@@ -1085,26 +1223,37 @@ fn main() -> Result<()> {
                 powiadom(&o, "Instalacja wymaga zalogowania.".into());
                 return;
             };
+            ok.set_dlg_instalator(tylko_instalator);
             ok.set_dlg_tytul(w.tytul.clone().into());
-            ok.set_dlg_katalog(instalacja::katalog_domyslny().map(|p| p.display().to_string()).unwrap_or_default().into());
+            let kat = if tylko_instalator { instalacja::katalog_instalatorow() } else { instalacja::katalog_domyslny() };
+            ok.set_dlg_katalog(kat.map(|p| p.display().to_string()).unwrap_or_default().into());
             ok.set_dlg_systemy(ModelRc::new(VecModel::from(Vec::<SharedString>::new())));
             ok.set_dlg_jezyki(ModelRc::new(VecModel::from(Vec::<SharedString>::new())));
             ok.set_dlg_info("Sprawdzam dostępne wersje…".into());
             ok.set_dlg_widoczny(true);
             let o2 = o.clone();
             h2.spawn(async move {
-                let (systemy, info) = match instalacja::dostepnosc(&k, &w.id).await {
+                let (systemy, info, jezyki) = match instalacja::dostepnosc(&k, &w.id).await {
+                    Ok(d) if tylko_instalator => {
+                        let s = d.systemy_instalatorow();
+                        let j = s.first().map(|x| d.jezyki_instalatorow(x)).unwrap_or_default();
+                        let info = if s.is_empty() {
+                            "GOG nie udostępnia instalatorów offline tej gry.".to_string()
+                        } else {
+                            "Oficjalne instalatory GOG (np. setup_*.exe + .bin, .sh, .pkg), sprawdzane sumą MD5. Trafią do podkatalogu z tytułem gry.".to_string()
+                        };
+                        (s, info, j)
+                    }
                     Ok(d) => {
                         let s: Vec<String> = d.systemy().iter().map(|x| x.cs().to_string()).collect();
                         let info = if s.is_empty() { "Brak wersji do zainstalowania na Linuksie.".to_string() } else { "Linux – wersja natywna; windows – przez Wine/Proton; osx – tylko pliki.".to_string() };
-                        (s, info)
+                        let j = match s.first().map(|x| System::z_tekstu(x)) {
+                            Some(Ok(sy)) => instalacja::jezyki(&k, &w.id, sy).await.unwrap_or_default(),
+                            _ => vec![],
+                        };
+                        (s, info, j)
                     }
-                    Err(e) => (vec![], format!("Błąd: {e:#}")),
-                };
-                let pierwszy = systemy.first().cloned();
-                let jezyki = match pierwszy.as_deref().map(System::z_tekstu) {
-                    Some(Ok(s)) => instalacja::jezyki(&k, &w.id, s).await.unwrap_or_default(),
-                    _ => vec![],
+                    Err(e) => (vec![], format!("Błąd: {e:#}"), vec![]),
                 };
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ok) = o2.upgrade() {
@@ -1122,11 +1271,16 @@ fn main() -> Result<()> {
         okno.on_dlg_system(move |sys| {
             let (Some(k), Some(ok)) = (kl.borrow().clone(), o.upgrade()) else { return };
             let Some(w) = wpis_wybrany(&st, ok.get_wybrana()) else { return };
+            let tylko_instalator = ok.get_dlg_instalator();
             let o2 = o.clone();
             h2.spawn(async move {
-                let jezyki = match System::z_tekstu(&sys) {
-                    Ok(s) => instalacja::jezyki(&k, &w.id, s).await.unwrap_or_default(),
-                    Err(_) => vec![],
+                let jezyki = if tylko_instalator {
+                    instalacja::dostepnosc(&k, &w.id).await.map(|d| d.jezyki_instalatorow(&sys)).unwrap_or_default()
+                } else {
+                    match System::z_tekstu(&sys) {
+                        Ok(s) => instalacja::jezyki(&k, &w.id, s).await.unwrap_or_default(),
+                        Err(_) => vec![],
+                    }
                 };
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ok) = o2.upgrade() {
@@ -1147,7 +1301,11 @@ fn main() -> Result<()> {
             let kat = ok.get_dlg_katalog().to_string();
             let katalog = (!kat.trim().is_empty()).then(|| PathBuf::from(kat.trim()));
             ok.set_dlg_widoczny(false);
-            do_kolejki_z(&h2, k, o.clone(), st.clone(), w, Tryb::Instalacja, system, jezyk, katalog);
+            if ok.get_dlg_instalator() {
+                dodaj_zad(&h2, k, o.clone(), st.clone(), nowe_zad(w, Tryb::Instalacja, system, jezyk, katalog, true));
+            } else {
+                do_kolejki_z(&h2, k, o.clone(), st.clone(), w, Tryb::Instalacja, system, jezyk, katalog);
+            }
         });
     }
     {
@@ -1249,9 +1407,9 @@ fn main() -> Result<()> {
         let o = okno.as_weak();
         okno.on_ustaw_limit(move |i| {
             let mb = LIMITY_MB.get(i as usize).copied().unwrap_or(0);
-            instalacja::ustaw_limit(mb * 1024 * 1024);
             let mut u = sciezki::UstawieniaOgolne::wczytaj();
             u.limit_pobierania_mb = mb;
+            instalacja::ustaw_limit(u.limit_teraz() * 1024 * 1024);
             if let Err(e) = u.zapisz() {
                 powiadom(&o, format!("Ustawienia: {e:#}"));
             }
@@ -1275,6 +1433,13 @@ fn main() -> Result<()> {
             u.sdk = Some(ok.get_ust_sdk());
             u.obecnosc = ok.get_ust_obecnosc();
             u.zasobnik = Some(ok.get_ust_zasobnik());
+            u.auto_aktualizacje = ok.get_ust_auto_aktualizacje();
+            (u.limit_od, u.limit_do) = if ok.get_ust_harmonogram() {
+                (Some(ok.get_ust_limit_od().clamp(0, 23) as u8), Some(ok.get_ust_limit_do().clamp(0, 23) as u8))
+            } else {
+                (None, None)
+            };
+            instalacja::ustaw_limit(u.limit_teraz() * 1024 * 1024);
             if let Err(e) = u.zapisz() {
                 powiadom(&o, format!("Ustawienia: {e:#}"));
             }
