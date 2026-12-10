@@ -3,7 +3,7 @@
 // więc przechwytujemy libc i filtrujemy deskryptory, których lokalny albo zdalny port to 9977.
 // Wynik: lab/mcp/siec/sdk-<pid>.jsonl, {kier: TX|RX, fd, len, hex, t}.
 const PORT = 9977;
-const PLIK = '<repo>/lab/mcp/siec/sdk-' + Process.id + '.jsonl';
+const PLIK = (typeof KATALOG_SIECI !== 'undefined' ? KATALOG_SIECI : '/tmp/') + 'sdk-' + Process.id + '.jsonl'; // podaje podepnij.cjs
 const f = new File(PLIK, 'a');
 const libc = Process.getModuleByName('libc.so.6');
 const fn = (n, r, a) => new NativeFunction(libc.getExportByName(n), r, a);

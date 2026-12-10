@@ -1,37 +1,73 @@
 # OpenGalaxy
 
-Natywny (Linux) klient GOG odtwarzający funkcje GOG Galaxy 2 – bez Wine i bez telemetrii.
+A native Linux client for GOG, rebuilt from a clean-room analysis of GOG Galaxy 2.1 — no Wine for the client itself, no telemetry.
 
-## Struktura
+> OpenGalaxy is an independent project. It is not affiliated with, endorsed by or supported by GOG sp. z o.o. or CD PROJEKT.
+> "GOG" and "GOG Galaxy" are trademarks of their respective owners. You need your own GOG account; OpenGalaxy only gives you
+> access to games you own.
 
-| Katalog | Zawartość |
+Polish version: [README.pl.md](README.pl.md).
+
+## Features
+
+- **Account**: sign in on GOG's own login page (OpenGalaxy never sees your password), token refresh, offline mode.
+- **Library**: every owned game (GOG and connected platforms) with covers, hidden games, playtime and last played date.
+- **Install**: choose the version per game — Linux (offline MojoSetup installer, unpacked without running the script),
+  Windows or macOS (content-system v2, byte-identical to GOG Galaxy installs); updates download only changed files;
+  file verification and repair; uninstall that keeps your saves; older builds on request.
+- **Play**: Lutris-style runners — system Wine, Lutris runners, Steam/Flatpak Proton, GE-Proton (default), umu;
+  one prefix per game; gamemode and MangoHud; DOS games through system DOSBox with GOG's configs.
+- **Playtime** reported to GOG exactly like GOG Galaxy (whole minutes per session, queued when offline).
+- **Cloud saves**: two-way sync compatible with GOG Galaxy, before and after playing; never deletes anything,
+  conflicts keep both files.
+- **Achievements and stats**: a built-in replacement of the Galaxy communication service (port 9977) so games using the
+  GOG Galaxy SDK work under Wine/Proton.
+- **Friends**: online status, what they play, live notifications (GOG notification pusher).
+- **Privacy**: no telemetry at all; presence ("playing …") is off by default; playtime, cloud saves and the SDK service can be
+  switched off.
+
+## Usage
+
+Requirements: Rust (stable), a Linux desktop. Optional: Wine or Proton (Windows games), DOSBox (Linux DOS releases).
+
+```sh
+./opengalaxy                  # graphical client (Slint); builds on first run
+./og                          # command line: status and list of commands
+./og login                    # sign in through the browser
+./og biblioteka               # library
+./og systemy <game>           # available versions (linux / windows / osx)
+./og zainstaluj <game> --system linux|windows|osx
+./og graj <game>              # play; --runner, --gamemode, --mangohud
+./og aktualizacje / aktualizuj / sprawdz / odinstaluj
+./og chmura <game>            # cloud saves
+./og osiagniecia <game>       # achievements
+./og znajomi / powiadomienia / nasluchuj
+./og prywatnosc               # privacy settings
+```
+
+Games can be given by product id, `gog_` key or part of the title. Data lives in `~/.config/opengalaxy`
+(tokens, mode 0600), `~/.local/share/opengalaxy` (prefixes, sessions) and `~/.cache/opengalaxy`.
+Command names and the interface are in Polish for now; English localisation is planned.
+
+## Repository layout
+
+| Path | Contents |
 |---|---|
-| `crates/og-core` | rdzeń: konto GOG (OAuth), klient usług, biblioteka, … |
-| `crates/og-cli` | narzędzie `og` – testy bramek roadmapy z wiersza poleceń |
-| `analysis/` | wyniki rozbioru GOG Galaxy 2.1.13.83 (specyfikacje, katalogi API i mostu, narzędzia) |
-| `lab/` | laboratorium: oryginalny klient pod Wine, serwer MCP `opengalaxy-test`, Frida (nie w repozytorium: prefiks, nagrania) |
+| `crates/og-core` | core library: account, library, install/update, launching, cloud saves, SDK service, notifications |
+| `crates/og-cli` | `og` command line tool |
+| `crates/og-ui` | `opengalaxy` graphical client (Slint) |
+| `analysis/` | protocol and API notes from the analysis of GOG Galaxy (Polish), decoding tools |
+| `lab/` | test lab: the original client under Wine, MCP test server, Frida scripts (recordings are never committed) |
+| `proto/gog_protocols` | GOG Galaxy protobuf definitions by Yepoleb (CC0), used where the binaries carry no descriptors |
+| `tools/galaxy-service` | tiny Windows service stub the GOG SDK expects inside a game's prefix |
 
-Stos: Rust (rdzeń + CLI), interfejs później w Slint. Licencja: GPL-3.0-or-later.
+## How it was made
 
-## Użycie (stan obecny)
+GOG Galaxy 2.1.13.83 was run in a Wine lab and observed: its web front end over the Chrome DevTools protocol, its native
+TLS traffic through Frida hooks, the SDK channel on port 9977, its local databases. Every OpenGalaxy feature is checked against
+the original client (same requests, same files on disk). Outside sources were used only where analysis hit a wall: the protobuf
+schema (gog_protocols, CC0) and, as a reference, the Comet project.
 
-```
-cargo build --release
-./target/release/og login        # logowanie przez przeglądarkę, wklejasz adres z code=
-./target/release/og status
-./target/release/og ja
-./target/release/og biblioteka   # lista posiadanych gier jak w GOG Galaxy
-```
+## License
 
-Tokeny: `~/.config/opengalaxy/konto.json` (prawa 0600).
-
-## Prywatność
-
-OpenGalaxy nie łączy się z usługami telemetrii GOG (`insights-collector`, `galaxy-client-reports`, `galaxy-log*`).
-
-## Interfejs graficzny
-
-`./opengalaxy` – buduje (gdy trzeba) i uruchamia interfejs (Slint): logowanie przez stronę GOG, biblioteka z okładkami,
-filtry i wyszukiwanie, panel gry (Graj, instalacja z wyborem systemu, Sprawdź pliki, Aktualizuj, Odinstaluj, runner Wine/Proton,
-czas gry, zapisy w chmurze, osiągnięcia), Pobieranie z postępem, Znajomi z powiadomieniami na żywo, Ustawienia prywatności.
-Wzory ekranów: `docs/ui`. Wiersz poleceń: `./og`.
+GPL-3.0-or-later, see [LICENSE](LICENSE). `proto/gog_protocols` is CC0.

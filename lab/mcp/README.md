@@ -12,7 +12,7 @@ i zrestartuj aplikację:
 ```json
 "opengalaxy-test": {
   "command": "python3",
-  "args": ["<repo>/lab/mcp/opengalaxy_mcp.py"]
+  "args": ["<katalog repozytorium>/lab/mcp/opengalaxy_mcp.py"]
 }
 ```
 

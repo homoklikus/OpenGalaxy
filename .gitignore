@@ -24,3 +24,5 @@ installer/curl.log
 lab/mcp/config.json
 lab/mcp/__pycache__/
 lab/zrzuty/
+lab/frida/*.config
+docs/ui/*.png

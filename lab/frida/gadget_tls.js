@@ -1,7 +1,7 @@
 // frida-gadget (LD_PRELOAD) dla wszystkich procesów Wine: jawny tekst TLS -> lab/mcp/siec/frida-tls-<proces>-<pid>.jsonl
 // - GnuTLS hosta (schannel Wine: Qt w GalaxyClient)
 // - OpenSSL 1.1 jako PE DLL (POCO w GalaxyClientService / GalaxyCommunication / Updater), konwencja Win64
-const KATALOG = '<repo>/lab/mcp/siec/';
+const KATALOG = typeof KATALOG_SIECI !== 'undefined' ? KATALOG_SIECI : '/tmp/opengalaxy-siec/'; // podaje watcher.cjs
 let nazwa = 'proc';
 if (typeof NAZWA_PROCESU !== 'undefined') nazwa = NAZWA_PROCESU; else { try { nazwa = Process.enumerateRanges('r--').filter(r => r.file && /\.exe$/i.test(r.file.path)).map(r => r.file.path.split(/[\\/]/).pop())[0] || 'nie-exe'; } catch (e) { nazwa = 'blad-nazwy'; } }
 send({diag: 'nazwa', nazwa});
