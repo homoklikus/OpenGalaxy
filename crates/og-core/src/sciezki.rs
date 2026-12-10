@@ -42,6 +42,8 @@ pub struct UstawieniaOgolne {
     pub sdk: Option<bool>,
     /// Limit prędkości pobierania w MB/s (0 = bez limitu).
     pub limit_pobierania_mb: u64,
+    /// Zamykanie okna chowa je do zasobnika systemowego (pobieranie i synchronizacja trwają dalej). Domyślnie tak.
+    pub zasobnik: Option<bool>,
 }
 
 impl UstawieniaOgolne {
@@ -57,6 +59,9 @@ impl UstawieniaOgolne {
         std::fs::create_dir_all(&k)?;
         std::fs::write(k.join("ustawienia.json"), serde_json::to_vec_pretty(self)?)?;
         Ok(())
+    }
+    pub fn zasobnik(&self) -> bool {
+        self.zasobnik.unwrap_or(true)
     }
     pub fn sdk(&self) -> bool {
         self.sdk.unwrap_or(true)

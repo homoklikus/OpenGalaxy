@@ -17,6 +17,7 @@ serde_json.workspace = true
 md5.workspace = true
 reqwest.workspace = true
 futures.workspace = true
+ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 slint = "1"
 
 [build-dependencies]

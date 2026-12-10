@@ -653,6 +653,30 @@ pub async fn lista_buildow(k: &Klient, product_id: &str, s: System) -> Result<Ve
     buildy(k, product_id, s).await
 }
 
+/// Języki gry dostępne w najnowszym buildzie (content-system) albo w instalatorach linuksowych.
+pub async fn jezyki(k: &Klient, product_id: &str, s: System) -> Result<Vec<String>> {
+    if s == System::Linux {
+        let d = dostepnosc(k, product_id).await?;
+        let mut v: Vec<String> = d.instalatory.iter().filter(|i| i.system == "linux").map(|i| i.jezyk.clone()).collect();
+        v.dedup();
+        return Ok(v);
+    }
+    let b = najnowszy_build(k, product_id, s).await?;
+    let repo = pobierz_zlib_json(k, &b.manifest_urls).await?;
+    let baza = repo["baseProductId"].as_str().unwrap_or(product_id).to_string();
+    let mut v: Vec<String> = repo["depots"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|d| d["productId"].as_str() == Some(&baza))
+        .flat_map(|d| d["languages"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)))
+        .filter(|l| l != "*")
+        .collect();
+    v.sort();
+    v.dedup();
+    Ok(v)
+}
+
 /// Najnowszy publiczny build generacji 2.
 pub async fn najnowszy_build(k: &Klient, product_id: &str, s: System) -> Result<Build> {
     buildy(k, product_id, s)
@@ -740,6 +764,23 @@ async fn wykonaj_v2(
 
     // depoty produktu bazowego w wybranym języku lub językowo neutralne
     let baza_id = repo["baseProductId"].as_str().unwrap_or(product_id).to_string();
+    // język: wybrany, a gdy gra go nie ma – angielski, potem pierwszy dostępny
+    let jezyki_gry: Vec<String> = repo["depots"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|d| d["productId"].as_str() == Some(&baza_id))
+        .flat_map(|d| d["languages"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)))
+        .filter(|l| l != "*")
+        .collect();
+    let jezyk_ef: String = if jezyki_gry.is_empty() || jezyki_gry.iter().any(|l| l == jezyk) {
+        jezyk.to_string()
+    } else if jezyki_gry.iter().any(|l| l == "en-US") {
+        "en-US".into()
+    } else {
+        jezyki_gry[0].clone()
+    };
+    let jezyk = jezyk_ef.as_str();
     let depoty: Vec<&Value> = repo["depots"]
         .as_array()
         .map(|a| {

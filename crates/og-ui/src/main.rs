@@ -28,6 +28,8 @@ struct Wpis {
     ostatnio: Option<i64>,
     systemy: Vec<String>,
     gog: bool,
+    /// Nowsza wersja dostępna dla instalacji.
+    aktualizacja: Option<String>,
 }
 
 #[derive(Default)]
@@ -59,6 +61,8 @@ struct Zad {
     wpis: Wpis,
     tryb: Tryb,
     system: String,
+    jezyk: String,
+    katalog: Option<PathBuf>,
     postep: Postep,
     stan: StanZad,
     opis: String,
@@ -135,6 +139,8 @@ fn kafel(w: &Wpis) -> GraKafel {
         czas: czas_gry(w.minuty).into(),
         ostatnio: data(w.ostatnio).into(),
         systemy: if w.systemy.is_empty() { "—".into() } else { w.systemy.join(", ").into() },
+        aktualizacja: w.aktualizacja.is_some(),
+        czas_minuty: w.minuty as i32,
     }
 }
 
@@ -147,10 +153,23 @@ fn odswiez_widok(okno: &Okno, stan: &Wspolny) {
         .filter(|&i| {
             let w = &s.wpisy[i];
             let inst = !w.instalacje.is_empty();
-            (filtr == 0 || (filtr == 1 && inst) || (filtr == 2 && !inst)) && (szukaj.is_empty() || w.tytul.to_lowercase().contains(&szukaj))
+            (filtr == 0 || (filtr == 1 && inst) || (filtr == 2 && !inst) || (filtr == 3 && w.aktualizacja.is_some()))
+                && (szukaj.is_empty() || w.tytul.to_lowercase().contains(&szukaj))
         })
         .collect();
-    widok.sort_by_key(|&i| (s.wpisy[i].instalacje.is_empty(), std::cmp::Reverse(s.wpisy[i].ostatnio.unwrap_or(0)), s.wpisy[i].tytul.to_lowercase()));
+    let rozmiar = |w: &Wpis| w.instalacje.first().map(|i| i.znacznik.bajty).unwrap_or(0);
+    match okno.get_sortowanie() {
+        1 => widok.sort_by_key(|&i| s.wpisy[i].tytul.to_lowercase()),
+        2 => widok.sort_by_key(|&i| std::cmp::Reverse(s.wpisy[i].tytul.to_lowercase())),
+        3 => widok.sort_by_key(|&i| (std::cmp::Reverse(rozmiar(&s.wpisy[i])), s.wpisy[i].tytul.to_lowercase())),
+        4 => widok.sort_by_key(|&i| (std::cmp::Reverse(s.wpisy[i].minuty), s.wpisy[i].tytul.to_lowercase())),
+        _ => widok.sort_by_key(|&i| {
+            (s.wpisy[i].instalacje.is_empty(), std::cmp::Reverse(s.wpisy[i].ostatnio.unwrap_or(0)), s.wpisy[i].tytul.to_lowercase())
+        }),
+    }
+    okno.set_licz_wszystkie(s.wpisy.len() as i32);
+    okno.set_licz_zainstalowane(s.wpisy.iter().filter(|w| !w.instalacje.is_empty()).count() as i32);
+    okno.set_licz_aktualizacje(s.wpisy.iter().filter(|w| w.aktualizacja.is_some()).count() as i32);
     let model: Vec<GraKafel> = widok.iter().map(|&i| kafel(&s.wpisy[i])).collect();
     let zainst = s.wpisy.iter().filter(|w| !w.instalacje.is_empty()).count();
     okno.set_podsumowanie(
@@ -230,6 +249,7 @@ async fn wczytaj(k: Option<&Klient>) -> Result<Vec<Wpis>> {
                 ostatnio: g.czas.as_ref().and_then(|c| c.ostatnio),
                 systemy: o.systemy.clone(),
                 gog,
+                aktualizacja: None,
             });
         }
     }
@@ -315,6 +335,25 @@ async fn przeladuj(k: Option<Arc<Klient>>, okno: Weak<Okno>, stan: Wspolny) {
             stan.lock().unwrap().wpisy = w;
             w_interfejsie(&okno, &stan, |o| o.set_ladowanie(false));
             if let Some(k) = k {
+                // aktualizacje zainstalowanych gier w tle
+                let (k2, o2, s2) = (k.clone(), okno.clone(), stan.clone());
+                tokio::spawn(async move {
+                    let inst: Vec<(String, Zainstalowana)> = s2
+                        .lock()
+                        .unwrap()
+                        .wpisy
+                        .iter()
+                        .flat_map(|w| w.instalacje.iter().map(|i| (w.id.clone(), i.clone())))
+                        .collect();
+                    for (id, g) in inst {
+                        if let Ok(Some(wersja)) = instalacja::dostepna_aktualizacja(&k2, &g).await {
+                            for w in s2.lock().unwrap().wpisy.iter_mut().filter(|w| w.id == id) {
+                                w.aktualizacja = Some(wersja.clone());
+                            }
+                        }
+                    }
+                    w_interfejsie(&o2, &s2, |_| {});
+                });
                 pobierz_okladki(k, okno, stan).await;
             }
         }
@@ -326,7 +365,18 @@ async fn przeladuj(k: Option<Arc<Klient>>, okno: Weak<Okno>, stan: Wspolny) {
 }
 
 /// Dodaje zadanie do kolejki pobierania i budzi pracownika (jedno pobieranie naraz, w kolejności kolejki).
-fn do_kolejki(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, wpis: Wpis, tryb: Tryb, system: String) {
+#[allow(clippy::too_many_arguments)]
+fn do_kolejki_z(
+    rt: &tokio::runtime::Handle,
+    k: Arc<Klient>,
+    okno: Weak<Okno>,
+    stan: Wspolny,
+    wpis: Wpis,
+    tryb: Tryb,
+    system: String,
+    jezyk: String,
+    katalog: Option<PathBuf>,
+) {
     let start = {
         let mut s = stan.lock().unwrap();
         if s.kolejka.iter().any(|z| z.wpis.id == wpis.id && z.system == system && matches!(z.stan, StanZad::Oczekuje | StanZad::Pobiera)) {
@@ -336,6 +386,8 @@ fn do_kolejki(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno>, sta
                 wpis,
                 tryb,
                 system,
+                jezyk,
+                katalog,
                 postep: Postep::default(),
                 stan: StanZad::Oczekuje,
                 opis: "Oczekuje na swoją kolej…".into(),
@@ -349,6 +401,10 @@ fn do_kolejki(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno>, sta
     if start {
         rt.spawn(pracownik_kolejki(k, okno, stan));
     }
+}
+
+fn do_kolejki(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, wpis: Wpis, tryb: Tryb, system: String) {
+    do_kolejki_z(rt, k, okno, stan, wpis, tryb, system, "en-US".into(), None);
 }
 
 async fn pracownik_kolejki(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny) {
@@ -413,10 +469,10 @@ async fn wykonaj_zadanie(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, z: Zad
     let wpis = &z.wpis;
     let wynik = match z.tryb {
         Tryb::Instalacja => {
-            let baza = instalacja::katalog_domyslny().unwrap_or_else(|_| PathBuf::from("."));
+            let baza = z.katalog.clone().unwrap_or_else(|| instalacja::katalog_domyslny().unwrap_or_else(|_| PathBuf::from(".")));
             match System::z_tekstu(&z.system) {
-                Ok(System::Linux) => instalacja::instaluj_linux(&k, &wpis.id, "en-US", &baza, postep.clone(), plan).await,
-                Ok(s) => instalacja::instaluj_v2(&k, &wpis.id, s, "en-US", &baza, postep.clone(), plan).await,
+                Ok(System::Linux) => instalacja::instaluj_linux(&k, &wpis.id, &z.jezyk, &baza, postep.clone(), plan).await,
+                Ok(s) => instalacja::instaluj_v2(&k, &wpis.id, s, &z.jezyk, &baza, postep.clone(), plan).await,
                 Err(e) => Err(e),
             }
         }
@@ -543,6 +599,20 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
     });
 }
 
+/// Języki w oknie instalacji; polski, potem angielski na początku, jeśli są.
+fn ustaw_jezyki(ok: &Okno, mut j: Vec<String>) {
+    if j.is_empty() {
+        j.push("en-US".into());
+    }
+    j.sort_by_key(|x| match x.as_str() {
+        "pl-PL" | "pl" => 0,
+        "en-US" | "en" => 1,
+        _ => 2,
+    });
+    ok.set_dlg_jezyki(ModelRc::new(VecModel::from(j.into_iter().map(SharedString::from).collect::<Vec<_>>())));
+    ok.set_dlg_jezyk_indeks(0);
+}
+
 /// Wartości listy „Limit prędkości” (MB/s, 0 = bez limitu) – w tej kolejności co w interfejsie.
 const LIMITY_MB: [u64; 7] = [0, 1, 2, 5, 10, 25, 50];
 
@@ -554,6 +624,7 @@ fn wczytaj_ustawienia(okno: &Okno) {
     okno.set_ust_chmura(u.chmura());
     okno.set_ust_sdk(u.sdk());
     okno.set_ust_obecnosc(u.obecnosc);
+    okno.set_ust_zasobnik(u.zasobnik());
     okno.set_ust_katalog(instalacja::katalog_domyslny().map(|p| p.display().to_string()).unwrap_or_default().into());
     let mut r: Vec<SharedString> = vec!["domyślny".into()];
     r.extend(u::wykryj_runnery().into_iter().map(|r| SharedString::from(r.nazwa)));
@@ -687,6 +758,73 @@ fn znajomi_i_pusher(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno
             tokio::time::sleep(Duration::from_secs(10)).await;
         }
     });
+}
+
+/// Ikona w zasobniku systemowym (StatusNotifierItem przez D-Bus – KDE, GNOME z rozszerzeniem AppIndicator).
+struct Zasobnik {
+    okno: Weak<Okno>,
+}
+
+fn pokaz_okno(o: &Weak<Okno>, strona: Option<i32>) {
+    let o = o.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ok) = o.upgrade() {
+            if let Some(s) = strona {
+                ok.set_strona(s);
+            }
+            let _ = ok.show();
+        }
+    });
+}
+
+impl ksni::Tray for Zasobnik {
+    fn id(&self) -> String {
+        "opengalaxy".into()
+    }
+    fn title(&self) -> String {
+        "OpenGalaxy".into()
+    }
+    fn icon_name(&self) -> String {
+        "applications-games".into()
+    }
+    fn activate(&mut self, _x: i32, _y: i32) {
+        pokaz_okno(&self.okno, None);
+    }
+    fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+        use ksni::menu::StandardItem;
+        vec![
+            StandardItem {
+                label: "Pokaż OpenGalaxy".into(),
+                activate: Box::new(|t: &mut Self| pokaz_okno(&t.okno, None)),
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
+                label: "Biblioteka".into(),
+                activate: Box::new(|t: &mut Self| pokaz_okno(&t.okno, Some(0))),
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
+                label: "Pobieranie".into(),
+                activate: Box::new(|t: &mut Self| pokaz_okno(&t.okno, Some(2))),
+                ..Default::default()
+            }
+            .into(),
+            ksni::MenuItem::Separator,
+            StandardItem {
+                label: "Zakończ".into(),
+                icon_name: "application-exit".into(),
+                activate: Box::new(|_: &mut Self| {
+                    let _ = slint::invoke_from_event_loop(|| {
+                        let _ = slint::quit_event_loop();
+                    });
+                }),
+                ..Default::default()
+            }
+            .into(),
+        ]
+    }
 }
 
 fn main() -> Result<()> {
@@ -925,6 +1063,115 @@ fn main() -> Result<()> {
         });
     }
     {
+        let o = okno.as_weak();
+        let st = stan.clone();
+        okno.on_akcja_kafla(move |i| {
+            let Some(ok) = o.upgrade() else { return };
+            let Some(w) = wpis_wybrany(&st, i) else { return };
+            ok.set_wybrana(i);
+            ok.invoke_wybierz(i);
+            if w.instalacje.is_empty() { ok.invoke_dlg_otworz(i) } else { ok.invoke_graj(i) }
+        });
+    }
+    {
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
+        okno.on_dlg_otworz(move |i| {
+            let (Some(ok), Some(w)) = (o.upgrade(), wpis_wybrany(&st, i)) else { return };
+            if !w.gog {
+                powiadom(&o, "To gra z innej platformy – instalacja tylko dla gier GOG.".into());
+                return;
+            }
+            let Some(k) = kl.borrow().clone() else {
+                powiadom(&o, "Instalacja wymaga zalogowania.".into());
+                return;
+            };
+            ok.set_dlg_tytul(w.tytul.clone().into());
+            ok.set_dlg_katalog(instalacja::katalog_domyslny().map(|p| p.display().to_string()).unwrap_or_default().into());
+            ok.set_dlg_systemy(ModelRc::new(VecModel::from(Vec::<SharedString>::new())));
+            ok.set_dlg_jezyki(ModelRc::new(VecModel::from(Vec::<SharedString>::new())));
+            ok.set_dlg_info("Sprawdzam dostępne wersje…".into());
+            ok.set_dlg_widoczny(true);
+            let o2 = o.clone();
+            h2.spawn(async move {
+                let (systemy, info) = match instalacja::dostepnosc(&k, &w.id).await {
+                    Ok(d) => {
+                        let s: Vec<String> = d.systemy().iter().map(|x| x.cs().to_string()).collect();
+                        let info = if s.is_empty() { "Brak wersji do zainstalowania na Linuksie.".to_string() } else { "Linux – wersja natywna; windows – przez Wine/Proton; osx – tylko pliki.".to_string() };
+                        (s, info)
+                    }
+                    Err(e) => (vec![], format!("Błąd: {e:#}")),
+                };
+                let pierwszy = systemy.first().cloned();
+                let jezyki = match pierwszy.as_deref().map(System::z_tekstu) {
+                    Some(Ok(s)) => instalacja::jezyki(&k, &w.id, s).await.unwrap_or_default(),
+                    _ => vec![],
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ok) = o2.upgrade() {
+                        ustaw_jezyki(&ok, jezyki);
+                        ok.set_dlg_systemy(ModelRc::new(VecModel::from(systemy.into_iter().map(SharedString::from).collect::<Vec<_>>())));
+                        ok.set_dlg_system_indeks(0);
+                        ok.set_dlg_info(info.into());
+                    }
+                });
+            });
+        });
+    }
+    {
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
+        okno.on_dlg_system(move |sys| {
+            let (Some(k), Some(ok)) = (kl.borrow().clone(), o.upgrade()) else { return };
+            let Some(w) = wpis_wybrany(&st, ok.get_wybrana()) else { return };
+            let o2 = o.clone();
+            h2.spawn(async move {
+                let jezyki = match System::z_tekstu(&sys) {
+                    Ok(s) => instalacja::jezyki(&k, &w.id, s).await.unwrap_or_default(),
+                    Err(_) => vec![],
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ok) = o2.upgrade() {
+                        ustaw_jezyki(&ok, jezyki);
+                    }
+                });
+            });
+        });
+    }
+    {
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
+        okno.on_dlg_potwierdz(move || {
+            let (Some(ok), Some(k)) = (o.upgrade(), kl.borrow().clone()) else { return };
+            let Some(w) = wpis_wybrany(&st, ok.get_wybrana()) else { return };
+            let model = |m: ModelRc<SharedString>, i: i32| slint::Model::row_data(&m, i as usize).map(|x| x.to_string());
+            let Some(system) = model(ok.get_dlg_systemy(), ok.get_dlg_system_indeks()) else { return };
+            let jezyk = model(ok.get_dlg_jezyki(), ok.get_dlg_jezyk_indeks()).unwrap_or_else(|| "en-US".into());
+            let kat = ok.get_dlg_katalog().to_string();
+            let katalog = (!kat.trim().is_empty()).then(|| PathBuf::from(kat.trim()));
+            ok.set_dlg_widoczny(false);
+            do_kolejki_z(&h2, k, o.clone(), st.clone(), w, Tryb::Instalacja, system, jezyk, katalog);
+        });
+    }
+    {
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
+        okno.on_synchronizuj(move |i| {
+            let (Some(w), Some(k)) = (wpis_wybrany(&st, i), kl.borrow().clone()) else { return };
+            let Some(g) = w.instalacje.iter().find(|g| g.znacznik.system == "windows").cloned() else { return };
+            let o2 = o.clone();
+            powiadom(&o, format!("{}: synchronizuję zapisy…", w.tytul));
+            h2.spawn(async move {
+                let wynik = async {
+                    let (c, lok) = chmura::dla_gry(&k, &g).await?;
+                    if lok.is_empty() {
+                        return Ok::<String, anyhow::Error>("gra nie ma zapisów w chmurze GOG".into());
+                    }
+                    let r = chmura::synchronizuj(&c, &g.znacznik.product_id, &lok, chmura::Tryb::Obie, false).await?;
+                    Ok(format!("wysłane {}, pobrane {}, konflikty {}, bez zmian {}", r.wyslane.len(), r.pobrane.len(), r.konflikty.len(), r.bez_zmian))
+                }
+                .await;
+                powiadom(&o2, format!("{}: {}", w.tytul, wynik.unwrap_or_else(|e| format!("chmura: {e:#}"))));
+            });
+        });
+    }
+    {
         let (o, st) = (okno.as_weak(), stan.clone());
         okno.on_zadanie_pauza(move |i| {
             if let Some(z) = st.lock().unwrap().kolejka.get(i as usize) {
@@ -1027,6 +1274,7 @@ fn main() -> Result<()> {
             u.chmura = Some(ok.get_ust_chmura());
             u.sdk = Some(ok.get_ust_sdk());
             u.obecnosc = ok.get_ust_obecnosc();
+            u.zasobnik = Some(ok.get_ust_zasobnik());
             if let Err(e) = u.zapisz() {
                 powiadom(&o, format!("Ustawienia: {e:#}"));
             }
@@ -1045,7 +1293,36 @@ fn main() -> Result<()> {
         });
     }
 
-    okno.run()?;
+    // zasobnik: zamknięcie okna je chowa (gdy włączone i zasobnik działa)
+    let zasobnik_dziala = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let (o, zd) = (okno.as_weak(), zasobnik_dziala.clone());
+        h.spawn(async move {
+            use ksni::TrayMethods;
+            match (Zasobnik { okno: o }).spawn().await {
+                Ok(uchwyt) => {
+                    zd.store(true, std::sync::atomic::Ordering::Relaxed);
+                    // uchwyt musi żyć tak długo jak program
+                    std::future::pending::<()>().await;
+                    drop(uchwyt);
+                }
+                Err(e) => eprintln!("Zasobnik systemowy niedostępny: {e}"),
+            }
+        });
+    }
+    {
+        let zd = zasobnik_dziala.clone();
+        okno.window().on_close_requested(move || {
+            if zd.load(std::sync::atomic::Ordering::Relaxed) && sciezki::UstawieniaOgolne::wczytaj().zasobnik() {
+                slint::CloseRequestResponse::HideWindow
+            } else {
+                let _ = slint::quit_event_loop();
+                slint::CloseRequestResponse::HideWindow
+            }
+        });
+    }
+    okno.show()?;
+    slint::run_event_loop_until_quit()?;
     drop(rt);
     Ok(())
 }
