@@ -1,5 +1,6 @@
 //! OpenGalaxy – interfejs graficzny (Slint). Cała logika jest w og-core; tu tylko widok i zadania w tle.
 
+mod jedna_kopia;
 mod jezyk;
 mod zrzut;
 
@@ -1202,6 +1203,7 @@ fn pokaz_okno(o: &Weak<Okno>, strona: Option<i32>) {
                 ok.set_strona(s);
             }
             let _ = ok.show();
+            ok.window().set_minimized(false);
         }
     });
 }
@@ -1325,6 +1327,18 @@ fn main() -> Result<()> {
             return Ok(());
         }
     }
+    // jedna kopia programu: kolejne uruchomienie tylko pokazuje okno działającej
+    let gniazdo = if zrzut.is_none() {
+        match jedna_kopia::zajmij() {
+            jedna_kopia::Wynik::Dziala => {
+                eprintln!("OpenGalaxy is already running – showing its window.");
+                return Ok(());
+            }
+            jedna_kopia::Wynik::Pierwsza(g) => g,
+        }
+    } else {
+        None
+    };
     if let Some(z) = &zrzut {
         slint::platform::set_platform(Box::new(zrzut::Platforma::nowa(z))).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     }
@@ -2091,6 +2105,10 @@ fn main() -> Result<()> {
                 slint::CloseRequestResponse::HideWindow
             }
         });
+    }
+    if let Some(g) = gniazdo {
+        let o = okno.as_weak();
+        jedna_kopia::nasluchuj(g, move || pokaz_okno(&o, None));
     }
     if std::env::args().any(|a| a == "--zasobnik") {
         // start w zasobniku; bez zasobnika okno pokazuje się po chwili
