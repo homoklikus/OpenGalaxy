@@ -140,6 +140,12 @@ pub fn opisz(z: &crate::pusher::Zdarzenie) -> String {
                 .collect();
             format!("statystyki konta: {}", s.join(", "))
         }
+        ("chat", k) if !d["message_content"].is_null() => format!(
+            "czat{}: {}: {}",
+            if k.contains("ForSender") { " (wysłana)" } else { "" },
+            d["sender"]["username"].as_str().or(d["sender_username"].as_str()).unwrap_or("?"),
+            d["message_content"].as_str().unwrap_or("")
+        ),
         ("chat", _) => format!("czat: {}", z.tresc),
         ("friends", _) => format!("znajomi: {}", z.tresc),
         (t, k) => format!("{t}{}: {}", if k.is_empty() { String::new() } else { format!(" ({k})") }, z.tresc),

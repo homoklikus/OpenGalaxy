@@ -14,6 +14,9 @@ msgstr "+ Więcej"
 msgid ", {} files created by the game remain (saves)"
 msgstr ", zostało {} plików gry (zapisy)"
 
+msgid "A friend was removed"
+msgstr "Usunięto znajomego"
+
 msgid "A game from another platform."
 msgstr "Gra z innej platformy."
 
@@ -394,6 +397,12 @@ msgstr "Nazwa A–Z"
 
 msgid "Name Z–A"
 msgstr "Nazwa Z–A"
+
+msgid "New GOG notification"
+msgstr "Nowe powiadomienie GOG"
+
+msgid "New friend invitation"
+msgstr "Nowe zaproszenie do znajomych"
 
 msgid "No GOG account?"
 msgstr "Nie masz konta GOG?"
@@ -839,6 +848,9 @@ msgstr "Twoje konto GOG w OpenGalaxy."
 msgid "Your GOG library on Linux"
 msgstr "Twoja biblioteka GOG na Linuksie"
 
+msgid "Your friends list changed"
+msgstr "Zmieniła się lista znajomych"
+
 msgid "Your games are yours forever – play on Linux without limits."
 msgstr "Twoje gry są Twoje na zawsze – graj na Linuksie bez ograniczeń."
 
@@ -899,6 +911,9 @@ msgstr "{} godz. {} min"
 msgid "{} is not installed."
 msgstr "{} nie jest zainstalowana."
 
+msgid "{} is now {}"
+msgstr "{} jest teraz {}"
+
 msgid "{} is up to date ({})."
 msgstr "{} jest aktualna ({})."
 
@@ -913,6 +928,9 @@ msgstr "{} zajęte z {}"
 
 msgid "{}: syncing saves…"
 msgstr "{}: synchronizuję zapisy…"
+
+msgid "{}: {}"
+msgstr "{}: {}"
 
 msgctxt "game"
 msgid "Installed"

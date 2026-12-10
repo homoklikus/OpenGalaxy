@@ -1187,7 +1187,7 @@ fn znajomi_i_pusher(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno
             let (s, o, odsw) = (stan.clone(), okno.clone(), odswiez_znajomych.clone());
             let mut do_odswiezenia = false;
             let _ = pusher::sluchaj(&k, pusher::TEMATY, |z| {
-                let opis = spolecznosc::opisz(&z);
+                let opis = opis_zdarzenia(&z, &s.lock().unwrap().znajomi);
                 if z.temat.starts_with("presence") || z.temat.starts_with("friends") || z.temat.starts_with("chat") {
                     do_odswiezenia = true;
                 }
@@ -1196,9 +1196,12 @@ fn znajomi_i_pusher(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno
                         tokio::spawn(wczytaj_rozmowe(k.clone(), o.clone(), s.clone(), pokoj, false));
                     }
                 }
-                s.lock().unwrap().zdarzenia.push(opis.clone());
-                if z.temat.starts_with("friends") || z.temat == "chat" || z.temat == "user_notification" {
-                    powiadom(&o, opis);
+                // własne wiadomości (z innego urządzenia) i zdarzenia techniczne nie trafiają do listy
+                if let Some((opis, dymek)) = opis {
+                    s.lock().unwrap().zdarzenia.push(opis.clone());
+                    if dymek {
+                        powiadom(&o, opis);
+                    }
                 }
                 w_interfejsie(&o, &s, |_| {});
                 if do_odswiezenia {
@@ -1211,6 +1214,56 @@ fn znajomi_i_pusher(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno
             tokio::time::sleep(Duration::from_secs(10)).await;
         }
     });
+}
+
+/// Zdarzenie z serwera powiadomień w języku interfejsu: (tekst, czy pokazać dymek).
+/// `None` – zdarzenie bez znaczenia dla użytkownika (np. jego własna wiadomość).
+fn opis_zdarzenia(z: &pusher::Zdarzenie, znajomi: &[spolecznosc::Znajomy]) -> Option<(String, bool)> {
+    let klucz = z.tresc["key"].as_str().unwrap_or("");
+    let d = &z.tresc["data"];
+    let tekst = |v: &serde_json::Value| v.as_str().map(String::from).unwrap_or_else(|| if v.is_null() { String::new() } else { v.to_string() });
+    let nazwa = |id: &str| znajomi.iter().find(|f| f.id == id).map(|f| f.nazwa.clone()).unwrap_or_else(|| id.to_string());
+    if z.temat.starts_with("chat") {
+        if klucz.contains("ForSender") {
+            return None;
+        }
+        let od = [&d["sender"]["username"], &d["sender_username"], &d["from"]["username"], &d["username"]]
+            .into_iter()
+            .map(tekst)
+            .find(|x| !x.is_empty())
+            .unwrap_or_else(|| nazwa(&tekst(&d["from_user_id"])));
+        let tresc = tekst(&d["message_content"]);
+        if tresc.is_empty() {
+            return None;
+        }
+        return Some((tf("{}: {}", &[&od, &tresc]), true));
+    }
+    match z.temat.as_str() {
+        "presence" => {
+            let id = tekst(&d["user_id"]);
+            let st = opis_stanu(d["presence"].as_str().unwrap_or("offline"));
+            Some((tf("{} is now {}", &[&nazwa(&id), &st]), false))
+        }
+        "own_presence" => None,
+        t if t.starts_with("friends") => Some((t_zdarzenie_znajomych(klucz), true)),
+        "user_notification" | "announcement" => {
+            let tytul = [&d["title"], &d["subject"], &d["message"]].into_iter().map(tekst).find(|x| !x.is_empty()).unwrap_or_default();
+            Some((if tytul.is_empty() { t("New GOG notification").to_string() } else { tytul }, true))
+        }
+        "gameplay" => None,
+        _ => None,
+    }
+}
+
+fn t_zdarzenie_znajomych(klucz: &str) -> String {
+    let k = klucz.to_lowercase();
+    if k.contains("invit") {
+        t("New friend invitation").into()
+    } else if k.contains("remov") || k.contains("delet") {
+        t("A friend was removed").into()
+    } else {
+        t("Your friends list changed").into()
+    }
 }
 
 fn opis_stanu(s: &str) -> &'static str {
