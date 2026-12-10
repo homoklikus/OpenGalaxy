@@ -296,6 +296,29 @@ component KafelSklepu inherits Rectangle {
 
 // ------------------------------------------------------------------ ekran logowania
 
+component KartaZalety inherits Rectangle {
+    in property <image> ikona;
+    in property <string> tytul;
+    in property <string> opis;
+    border-radius: 12px;
+    background: #151a26e6;
+    border-width: 1px;
+    border-color: Paleta.ramka-jasna;
+    HorizontalLayout {
+        padding: 18px;
+        spacing: 14px;
+        Ikona { source: root.ikona; width: 40px; height: 40px; kolor: Paleta.akcent-jasny; }
+        VerticalLayout {
+            spacing: 6px;
+            alignment: start;
+            horizontal-stretch: 1;
+            min-width: 0;
+            Text { text: root.tytul; color: Paleta.tekst; font-weight: 700; font-size: 17px; wrap: word-wrap; }
+            Text { text: root.opis; color: Paleta.tekst-slaby; font-size: 14px; wrap: word-wrap; }
+        }
+    }
+}
+
 component EkranLogowania inherits Rectangle {
     in-out property <string> kod;
     in property <string> komunikat;
@@ -305,11 +328,17 @@ component EkranLogowania inherits Rectangle {
     callback utworz-konto();
     in property <bool> jezyk-pl: true;
     in property <bool> zmaksymalizowane;
+    callback ustaw-jezyk(int);
     callback okno-przeciagnij();
     callback okno-minimalizuj();
     callback okno-maksymalizuj();
     callback okno-zamknij();
     property <bool> wpisywanie: false;
+    property <[{i: image, t: string, o: string}]> zalety: [
+        { i: Ikony.tag, t: @tr("DRM-free games"), o: @tr("Your games are yours forever – play on Linux without limits.") },
+        { i: Ikony.chmura, t: @tr("Cloud saves"), o: @tr("Sync your progress between devices.") },
+        { i: Ikony.laptop, t: @tr("Offline play"), o: @tr("Play installed games anywhere, even without the internet.") }
+    ];
     background: Paleta.tlo;
     VerticalLayout {
         max-width: 100000px;
@@ -329,6 +358,27 @@ component EkranLogowania inherits Rectangle {
                     horizontal-alignment: left;
                 }
                 Rectangle { horizontal-stretch: 1; }
+                // przełącznik języka
+                Rectangle {
+                    width: 96px;
+                    height: 34px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 17px;
+                    background: Paleta.przycisk;
+                    border-width: 1px;
+                    border-color: Paleta.ramka-jasna;
+                    HorizontalLayout {
+                        padding: 3px;
+                        for j[i] in ["PL", "EN"]: Rectangle {
+                            property <bool> wybrany: (i == 0) == root.jezyk-pl;
+                            border-radius: 14px;
+                            background: self.wybrany ? Paleta.akcent : tj.has-hover ? Paleta.karta-jasna : transparent;
+                            Text { text: j; color: Paleta.tekst; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            tj := TouchArea { mouse-cursor: pointer; clicked => { root.ustaw-jezyk(i); } }
+                        }
+                    }
+                }
+                Rectangle { width: 16px; }
                 PrzyciskiOkna {
                     zmaksymalizowane: root.zmaksymalizowane;
                     minimalizuj => { root.okno-minimalizuj(); }
@@ -379,35 +429,20 @@ component EkranLogowania inherits Rectangle {
                     }
                     Text { text: @tr("Your GOG library on Linux"); color: Paleta.tekst; font-size: 44px; font-weight: 800; wrap: word-wrap; }
                     Text {
-                        text: @tr("A native, open-source GOG client for Linux. Sign in to reach your games, cloud saves and DRM-free ownership — on your own terms.");
+                        text: @tr("A native, open-source GOG client for Linux. Sign in to reach your games, cloud saves and much more.");
                         color: Paleta.tekst-slaby; font-size: 19px; wrap: word-wrap;
                     }
                     Rectangle { vertical-stretch: 1; }
-                    HorizontalLayout {
+                    if root.width >= 1420px: HorizontalLayout {
                         spacing: 16px;
-                        for c in [
-                            { i: Ikony.tag, t: @tr("DRM-free ownership"), o: @tr("Your games are yours forever – play on Linux without limits.") },
-                            { i: Ikony.chmura, t: @tr("Cloud saves"), o: @tr("Sync your progress between devices.") },
-                            { i: Ikony.laptop, t: @tr("Offline play"), o: @tr("Play installed games anywhere, even without the internet.") }
-                        ]: Rectangle {
-                            min-height: 124px;
-                            horizontal-stretch: 1;
-                            min-width: 0;
-                            border-radius: 12px;
-                            background: #151a26e6;
-                            border-width: 1px;
-                            border-color: Paleta.ramka-jasna;
-                            HorizontalLayout {
-                                padding: 18px;
-                                spacing: 14px;
-                                Ikona { source: c.i; width: 40px; height: 40px; kolor: Paleta.akcent-jasny; }
-                                VerticalLayout {
-                                    spacing: 6px;
-                                    Text { text: c.t; color: Paleta.tekst; font-weight: 700; font-size: 17px; wrap: word-wrap; }
-                                    Text { text: c.o; color: Paleta.tekst-slaby; font-size: 14px; wrap: word-wrap; }
-                                }
-                            }
+                        for c in root.zalety: KartaZalety {
+                            horizontal-stretch: 1; min-width: 0; preferred-width: 0; min-height: 160px;
+                            ikona: c.i; tytul: c.t; opis: c.o;
                         }
+                    }
+                    if root.width < 1420px: VerticalLayout {
+                        spacing: 10px;
+                        for c in root.zalety: KartaZalety { ikona: c.i; tytul: c.t; opis: c.o; }
                     }
                 }
             }
@@ -711,6 +746,7 @@ export component Okno inherits Window {
         offline => { root.offline(); }
         utworz-konto => { root.utworz-konto(); }
         jezyk-pl: root.jezyk-pl;
+        ustaw-jezyk(i) => { root.ustaw-jezyk(i); }
         zmaksymalizowane: root.zmaksymalizowane;
         okno-przeciagnij => { root.okno-przeciagnij(); }
         okno-minimalizuj => { root.okno-minimalizuj(); }

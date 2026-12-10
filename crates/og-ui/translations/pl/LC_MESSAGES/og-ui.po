@@ -20,8 +20,8 @@ msgstr "Usunięto znajomego"
 msgid "A game from another platform."
 msgstr "Gra z innej platformy."
 
-msgid "A native, open-source GOG client for Linux. Sign in to reach your games, cloud saves and DRM-free ownership — on your own terms."
-msgstr "Natywny, otwartoźródłowy klient GOG dla Linuksa. Zaloguj się, aby uzyskać dostęp do swoich gier, zapisów w chmurze i własności bez DRM — na swoich warunkach."
+msgid "A native, open-source GOG client for Linux. Sign in to reach your games, cloud saves and much more."
+msgstr "Natywny, otwartoźródłowy klient GOG dla Linuksa. Zaloguj się, aby uzyskać dostęp do swoich gier, zapisów w chmurze i wiele więcej."
 
 msgid "About"
 msgstr "Informacje o aplikacji"
@@ -179,8 +179,8 @@ msgstr "Utwórz konto"
 msgid "DRM-free"
 msgstr "Bez DRM"
 
-msgid "DRM-free ownership"
-msgstr "Własność bez DRM"
+msgid "DRM-free games"
+msgstr "Gry bez DRM"
 
 msgid "Default folder"
 msgstr "Domyślny katalog"
