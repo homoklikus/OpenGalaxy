@@ -40,6 +40,8 @@ pub struct UstawieniaOgolne {
     pub chmura: Option<bool>,
     /// Usługa SDK dla gier (osiągnięcia, statystyki) na porcie 9977. Domyślnie włączona.
     pub sdk: Option<bool>,
+    /// Limit prędkości pobierania w MB/s (0 = bez limitu).
+    pub limit_pobierania_mb: u64,
 }
 
 impl UstawieniaOgolne {

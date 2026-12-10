@@ -153,6 +153,8 @@ enum Polecenie {
         #[arg(long)]
         dziennik: bool,
     },
+    /// Limit prędkości pobierania w MB/s (0 = bez limitu); bez argumentu pokazuje obecny.
+    Limit { mb: Option<u64> },
     /// Ustawienia prywatności: obecność („gra w…” u znajomych) i zgłaszanie czasu gry.
     Prywatnosc {
         /// Pokazywać znajomym, w co grasz: tak | nie.
@@ -181,7 +183,20 @@ enum Polecenie {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    og_core::instalacja::ustaw_limit(og_core::sciezki::UstawieniaOgolne::wczytaj().limit_pobierania_mb * 1024 * 1024);
     match cli.polecenie {
+        Polecenie::Limit { mb } => {
+            let mut u = og_core::sciezki::UstawieniaOgolne::wczytaj();
+            if let Some(mb) = mb {
+                u.limit_pobierania_mb = mb;
+                u.zapisz()?;
+            }
+            match u.limit_pobierania_mb {
+                0 => println!("Limit prędkości pobierania: brak."),
+                n => println!("Limit prędkości pobierania: {n} MB/s."),
+            }
+            Ok(())
+        }
         Polecenie::Login { kod } => login(kod).await,
         Polecenie::Status => status(),
         Polecenie::Odswiez => {

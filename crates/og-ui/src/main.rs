@@ -35,12 +35,64 @@ struct Stan {
     wpisy: Vec<Wpis>,
     /// Indeksy `wpisy` w kolejności widoku.
     widok: Vec<usize>,
-    zadania: Vec<(String, String, f32, bool)>,
+    kolejka: Vec<Zad>,
+    /// Czy pracownik kolejki już działa.
+    pracownik: bool,
     zdarzenia: Vec<String>,
     offline: bool,
 }
 
 type Wspolny = Arc<Mutex<Stan>>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StanZad {
+    Oczekuje,
+    Pobiera,
+    Gotowe,
+    Blad,
+    Anulowane,
+}
+
+/// Pozycja kolejki pobierania.
+#[derive(Clone)]
+struct Zad {
+    wpis: Wpis,
+    tryb: Tryb,
+    system: String,
+    postep: Postep,
+    stan: StanZad,
+    opis: String,
+    ulamek: f32,
+    calosc: u64,
+}
+
+impl Zad {
+    fn wiersz(&self) -> Zadanie {
+        let rodzaj = match self.tryb {
+            Tryb::Instalacja => "Instalacja",
+            Tryb::Aktualizacja => "Aktualizacja",
+            Tryb::Naprawa => "Sprawdzanie plików",
+        };
+        let stan = match self.stan {
+            StanZad::Oczekuje => "W kolejce",
+            StanZad::Pobiera if self.postep.wstrzymane() => "Wstrzymane",
+            StanZad::Pobiera => "Pobieranie",
+            StanZad::Gotowe => "Ukończone",
+            StanZad::Blad => "Błąd",
+            StanZad::Anulowane => "Anulowane",
+        };
+        Zadanie {
+            tytul: format!("{} – {rodzaj} ({})", self.wpis.tytul, self.system).into(),
+            opis: self.opis.clone().into(),
+            postep: self.ulamek,
+            aktywne: self.stan == StanZad::Pobiera,
+            stan: stan.into(),
+            oczekuje: self.stan == StanZad::Oczekuje,
+            wstrzymane: self.stan == StanZad::Pobiera && self.postep.wstrzymane(),
+            zakonczone: matches!(self.stan, StanZad::Gotowe | StanZad::Blad | StanZad::Anulowane),
+        }
+    }
+}
 
 fn mb(b: u64) -> String {
     if b >= 1 << 30 {
@@ -116,12 +168,12 @@ fn odswiez_widok(okno: &Okno, stan: &Wspolny) {
     let nowy = wybrany_id.and_then(|id| s.widok.iter().position(|&i| s.wpisy[i].id == id)).map(|x| x as i32).unwrap_or(-1);
     okno.set_gry(ModelRc::new(VecModel::from(model)));
     okno.set_wybrana(nowy);
-    let z: Vec<Zadanie> = s
-        .zadania
-        .iter()
-        .map(|(t, o, p, a)| Zadanie { tytul: t.into(), opis: o.into(), postep: *p, aktywne: *a })
-        .collect();
+    let z: Vec<Zadanie> = s.kolejka.iter().map(Zad::wiersz).collect();
     okno.set_zadania(ModelRc::new(VecModel::from(z)));
+    let aktywne = s.kolejka.iter().filter(|z| z.stan == StanZad::Pobiera).count();
+    let czeka = s.kolejka.iter().filter(|z| z.stan == StanZad::Oczekuje).count();
+    let gotowe = s.kolejka.iter().filter(|z| z.stan == StanZad::Gotowe).count();
+    okno.set_kolejka_opis(format!("{} pozycji • pobierane: {aktywne} • w kolejce: {czeka} • ukończone: {gotowe}", s.kolejka.len()).into());
     let e: Vec<SharedString> = s.zdarzenia.iter().rev().take(40).map(|x| x.into()).collect();
     okno.set_zdarzenia(ModelRc::new(VecModel::from(e)));
 }
@@ -273,29 +325,84 @@ async fn przeladuj(k: Option<Arc<Klient>>, okno: Weak<Okno>, stan: Wspolny) {
     }
 }
 
-/// Zadanie instalacji/aktualizacji/naprawy z postępem w zakładce Pobieranie.
-async fn zadanie_instalacji(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, wpis: Wpis, rodzaj: Tryb, system: String) {
-    let tytul = wpis.tytul.clone();
-    let nr = {
+/// Dodaje zadanie do kolejki pobierania i budzi pracownika (jedno pobieranie naraz, w kolejności kolejki).
+fn do_kolejki(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, wpis: Wpis, tryb: Tryb, system: String) {
+    let start = {
         let mut s = stan.lock().unwrap();
-        s.zadania.push((tytul.clone(), "Przygotowanie…".into(), 0.0, true));
-        s.zadania.len() - 1
+        if s.kolejka.iter().any(|z| z.wpis.id == wpis.id && z.system == system && matches!(z.stan, StanZad::Oczekuje | StanZad::Pobiera)) {
+            false
+        } else {
+            s.kolejka.push(Zad {
+                wpis,
+                tryb,
+                system,
+                postep: Postep::default(),
+                stan: StanZad::Oczekuje,
+                opis: "Oczekuje na swoją kolej…".into(),
+                ulamek: 0.0,
+                calosc: 0,
+            });
+            !std::mem::replace(&mut s.pracownik, true)
+        }
     };
     w_interfejsie(&okno, &stan, |o| o.set_strona(2));
-    let postep = Postep::default();
+    if start {
+        rt.spawn(pracownik_kolejki(k, okno, stan));
+    }
+}
+
+async fn pracownik_kolejki(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny) {
+    loop {
+        let nastepne = {
+            let mut s = stan.lock().unwrap();
+            match s.kolejka.iter().position(|z| z.stan == StanZad::Oczekuje) {
+                Some(i) => {
+                    s.kolejka[i].stan = StanZad::Pobiera;
+                    s.kolejka[i].opis = "Przygotowanie…".into();
+                    Some(s.kolejka[i].clone())
+                }
+                None => {
+                    s.pracownik = false;
+                    None
+                }
+            }
+        };
+        let Some(z) = nastepne else { break };
+        wykonaj_zadanie(k.clone(), okno.clone(), stan.clone(), z).await;
+    }
+}
+
+fn zmien_zad(stan: &Wspolny, postep: &Postep, f: impl FnOnce(&mut Zad)) {
+    let mut s = stan.lock().unwrap();
+    if let Some(z) = s.kolejka.iter_mut().find(|z| Arc::ptr_eq(&z.postep.id(), &postep.id())) {
+        f(z);
+    }
+}
+
+async fn wykonaj_zadanie(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, z: Zad) {
+    let postep = z.postep.clone();
     let calosc = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let (p2, c2, s2, o2) = (postep.clone(), calosc.clone(), stan.clone(), okno.clone());
     let raport = tokio::spawn(async move {
+        let mut poprzednio = (std::time::Instant::now(), 0u64);
         loop {
             tokio::time::sleep(Duration::from_millis(700)).await;
             let c = c2.load(std::sync::atomic::Ordering::Relaxed);
+            let b = p2.bajty();
+            let teraz = std::time::Instant::now();
+            let predkosc = (b.saturating_sub(poprzednio.1)) as f64 / teraz.duration_since(poprzednio.0).as_secs_f64().max(0.01);
+            poprzednio = (teraz, b);
             if c > 0 {
-                let b = p2.bajty();
-                {
-                    let mut s = s2.lock().unwrap();
-                    s.zadania[nr].1 = format!("Pobieranie {} / {}", mb(b), mb(c));
-                    s.zadania[nr].2 = (b as f32 / c as f32).min(1.0);
-                }
+                zmien_zad(&s2, &p2, |z| {
+                    z.calosc = c;
+                    z.ulamek = (b as f32 / c as f32).min(1.0);
+                    z.opis = if p2.wstrzymane() {
+                        format!("Wstrzymane – {} / {}", mb(b), mb(c))
+                    } else {
+                        let zostalo = if predkosc > 1.0 { ((c.saturating_sub(b)) as f64 / predkosc) as u64 } else { 0 };
+                        format!("{} / {} • {}/s • pozostało {}:{:02}", mb(b), mb(c), mb(predkosc as u64), zostalo / 60, zostalo % 60)
+                    };
+                });
                 w_interfejsie(&o2, &s2, |_| {});
             }
         }
@@ -303,30 +410,36 @@ async fn zadanie_instalacji(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, wpi
     let plan = |p: &instalacja::Plan| {
         calosc.store(p.do_pobrania.max(1), std::sync::atomic::Ordering::Relaxed);
     };
-    let wynik = match rodzaj {
+    let wpis = &z.wpis;
+    let wynik = match z.tryb {
         Tryb::Instalacja => {
             let baza = instalacja::katalog_domyslny().unwrap_or_else(|_| PathBuf::from("."));
-            match System::z_tekstu(&system) {
+            match System::z_tekstu(&z.system) {
                 Ok(System::Linux) => instalacja::instaluj_linux(&k, &wpis.id, "en-US", &baza, postep.clone(), plan).await,
                 Ok(s) => instalacja::instaluj_v2(&k, &wpis.id, s, "en-US", &baza, postep.clone(), plan).await,
                 Err(e) => Err(e),
             }
         }
-        t => match wpis.instalacje.iter().find(|i| i.znacznik.system == system).or(wpis.instalacje.first()) {
+        t => match wpis.instalacje.iter().find(|i| i.znacznik.system == z.system).or(wpis.instalacje.first()) {
             Some(g) => instalacja::aktualizuj(&k, g, t, postep.clone(), plan).await,
             None => Err(anyhow::anyhow!("gra nie jest zainstalowana")),
         },
     };
     raport.abort();
+    let anulowane = postep.anulowane();
     let opis = match &wynik {
-        Ok(z) => format!("Gotowe: {} {} ({}), {} plików, {}", z.tytul, z.wersja, z.system, z.pliki, mb(z.bajty)),
+        Ok(w) => format!("Gotowe: {} {} ({}), {} plików, {}", w.tytul, w.wersja, w.system, w.pliki, mb(w.bajty)),
+        Err(_) if anulowane => "Anulowano – pobrane fragmenty zostały usunięte.".into(),
         Err(e) => format!("Błąd: {e:#}"),
     };
-    {
-        let mut s = stan.lock().unwrap();
-        s.zadania[nr] = (tytul.clone(), opis.clone(), if wynik.is_ok() { 1.0 } else { 0.0 }, false);
+    zmien_zad(&stan, &postep, |zz| {
+        zz.stan = if wynik.is_ok() { StanZad::Gotowe } else if anulowane { StanZad::Anulowane } else { StanZad::Blad };
+        zz.ulamek = if wynik.is_ok() { 1.0 } else { zz.ulamek };
+        zz.opis = opis.clone();
+    });
+    if !anulowane {
+        powiadom(&okno, format!("{}: {opis}", wpis.tytul));
     }
-    powiadom(&okno, format!("{tytul}: {opis}"));
     przeladuj(Some(k), okno, stan).await;
 }
 
@@ -430,8 +543,13 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
     });
 }
 
+/// Wartości listy „Limit prędkości” (MB/s, 0 = bez limitu) – w tej kolejności co w interfejsie.
+const LIMITY_MB: [u64; 7] = [0, 1, 2, 5, 10, 25, 50];
+
 fn wczytaj_ustawienia(okno: &Okno) {
     let u = sciezki::UstawieniaOgolne::wczytaj();
+    instalacja::ustaw_limit(u.limit_pobierania_mb * 1024 * 1024);
+    okno.set_limit_indeks(LIMITY_MB.iter().position(|&x| x == u.limit_pobierania_mb).unwrap_or(0) as i32);
     okno.set_ust_czas_gry(u.czas_gry());
     okno.set_ust_chmura(u.chmura());
     okno.set_ust_sdk(u.sdk());
@@ -760,7 +878,7 @@ fn main() -> Result<()> {
                 powiadom(&o, "To gra z innej platformy – instalacja tylko dla gier GOG.".into());
                 return;
             }
-            h2.spawn(zadanie_instalacji(k, o.clone(), st.clone(), w, Tryb::Instalacja, system.to_string()));
+            do_kolejki(&h2, k, o.clone(), st.clone(), w, Tryb::Instalacja, system.to_string());
         });
     }
     for (tryb, nazwa) in [(Tryb::Naprawa, "sprawdz"), (Tryb::Aktualizacja, "aktualizuj")] {
@@ -769,12 +887,12 @@ fn main() -> Result<()> {
             let (Some(w), Some(k)) = (wpis_wybrany(&st, i), kl.borrow().clone()) else { return };
             let sys = w.instalacje.first().map(|g| g.znacznik.system.clone()).unwrap_or_default();
             if tryb == Tryb::Aktualizacja {
-                let (o2, st2, w2) = (o.clone(), st.clone(), w.clone());
+                let (o2, st2, w2, h3) = (o.clone(), st.clone(), w.clone(), h2.clone());
                 h2.spawn(async move {
                     let g = w2.instalacje.first().cloned();
                     match g {
                         Some(g) => match instalacja::dostepna_aktualizacja(&k, &g).await {
-                            Ok(Some(_)) => zadanie_instalacji(k, o2, st2, w2, Tryb::Aktualizacja, sys).await,
+                            Ok(Some(_)) => do_kolejki(&h3, k, o2, st2, w2, Tryb::Aktualizacja, sys),
                             Ok(None) => powiadom(&o2, format!("{} jest aktualna ({}).", w2.tytul, g.znacznik.wersja)),
                             Err(e) => powiadom(&o2, format!("Aktualizacja: {e:#}")),
                         },
@@ -782,7 +900,7 @@ fn main() -> Result<()> {
                     }
                 });
             } else {
-                h2.spawn(zadanie_instalacji(k, o.clone(), st.clone(), w, tryb, sys));
+                do_kolejki(&h2, k, o.clone(), st.clone(), w, tryb, sys);
             }
         };
         if nazwa == "sprawdz" { okno.on_sprawdz(f) } else { okno.on_aktualizuj(f) }
@@ -804,6 +922,92 @@ fn main() -> Result<()> {
                 Err(e) => powiadom(&o, format!("Odinstalowanie: {e:#}")),
             }
             h2.spawn(przeladuj(kl.borrow().clone(), o.clone(), st.clone()));
+        });
+    }
+    {
+        let (o, st) = (okno.as_weak(), stan.clone());
+        okno.on_zadanie_pauza(move |i| {
+            if let Some(z) = st.lock().unwrap().kolejka.get(i as usize) {
+                if z.stan == StanZad::Pobiera {
+                    z.postep.wstrzymaj(!z.postep.wstrzymane());
+                }
+            }
+            if let Some(ok) = o.upgrade() {
+                odswiez_widok(&ok, &st);
+            }
+        });
+    }
+    {
+        let (o, st) = (okno.as_weak(), stan.clone());
+        okno.on_zadanie_anuluj(move |i| {
+            {
+                let mut s = st.lock().unwrap();
+                let i = i as usize;
+                match s.kolejka.get(i).map(|z| z.stan) {
+                    Some(StanZad::Pobiera) => {
+                        s.kolejka[i].postep.wstrzymaj(false);
+                        s.kolejka[i].postep.anuluj();
+                    }
+                    Some(StanZad::Oczekuje) | Some(StanZad::Gotowe) | Some(StanZad::Blad) | Some(StanZad::Anulowane) => {
+                        s.kolejka.remove(i);
+                    }
+                    None => {}
+                }
+            }
+            if let Some(ok) = o.upgrade() {
+                odswiez_widok(&ok, &st);
+            }
+        });
+    }
+    {
+        let (o, st) = (okno.as_weak(), stan.clone());
+        okno.on_zadanie_wyzej(move |i| {
+            {
+                let mut s = st.lock().unwrap();
+                let i = i as usize;
+                // przesuwa oczekujące zadanie przed poprzednie oczekujące
+                if s.kolejka.get(i).is_some_and(|z| z.stan == StanZad::Oczekuje) {
+                    if let Some(j) = (0..i).rev().find(|&j| s.kolejka[j].stan == StanZad::Oczekuje) {
+                        let z = s.kolejka.remove(i);
+                        s.kolejka.insert(j, z);
+                    }
+                }
+            }
+            if let Some(ok) = o.upgrade() {
+                odswiez_widok(&ok, &st);
+            }
+        });
+    }
+    {
+        let (o, st) = (okno.as_weak(), stan.clone());
+        okno.on_wszystkie_pauza(move |tak| {
+            for z in st.lock().unwrap().kolejka.iter().filter(|z| z.stan == StanZad::Pobiera) {
+                z.postep.wstrzymaj(tak);
+            }
+            if let Some(ok) = o.upgrade() {
+                odswiez_widok(&ok, &st);
+            }
+        });
+    }
+    {
+        let (o, st) = (okno.as_weak(), stan.clone());
+        okno.on_wyczysc_ukonczone(move || {
+            st.lock().unwrap().kolejka.retain(|z| matches!(z.stan, StanZad::Oczekuje | StanZad::Pobiera));
+            if let Some(ok) = o.upgrade() {
+                odswiez_widok(&ok, &st);
+            }
+        });
+    }
+    {
+        let o = okno.as_weak();
+        okno.on_ustaw_limit(move |i| {
+            let mb = LIMITY_MB.get(i as usize).copied().unwrap_or(0);
+            instalacja::ustaw_limit(mb * 1024 * 1024);
+            let mut u = sciezki::UstawieniaOgolne::wczytaj();
+            u.limit_pobierania_mb = mb;
+            if let Err(e) = u.zapisz() {
+                powiadom(&o, format!("Ustawienia: {e:#}"));
+            }
         });
     }
     {

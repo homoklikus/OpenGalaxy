@@ -34,6 +34,10 @@ export struct Zadanie {
     opis: string,
     postep: float,
     aktywne: bool,
+    stan: string,
+    oczekuje: bool,
+    wstrzymane: bool,
+    zakonczone: bool,
 }
 
 export struct DlcWiersz {
@@ -255,6 +259,14 @@ export component Okno inherits Window {
     callback ustaw-runner(int, string);
     callback sprawdz-wersje();
     callback otworz-strone(int);
+    callback zadanie-pauza(int);
+    callback zadanie-anuluj(int);
+    callback zadanie-wyzej(int);
+    callback wszystkie-pauza(bool);
+    callback wyczysc-ukonczone();
+    callback ustaw-limit(int);
+    in property <string> kolejka-opis;
+    in-out property <int> limit-indeks: 0;
     // strona gry (strona == 5)
     in property <string> sg-tytul;
     in property <image> sg-tlo;
@@ -481,16 +493,40 @@ export component Okno inherits Window {
             if root.strona == 2: VerticalLayout {
                 spacing: 12px; alignment: start;
                 Text { text: "Pobieranie i aktualizacje"; color: Paleta.tekst; font-size: 26px; font-weight: 800; }
-                Text { text: root.zadania.length == 0 ? "Brak zadań. Zainstaluj grę z biblioteki." : "Zadania: " + root.zadania.length; color: Paleta.tekst-slaby; }
-                for z in root.zadania: Rectangle {
-                    height: 76px; border-radius: 10px; background: Paleta.karta; border-width: 1px; border-color: Paleta.ramka;
-                    VerticalLayout { padding: 12px; spacing: 6px;
-                        HorizontalLayout {
-                            Text { text: z.tytul; color: Paleta.tekst; font-weight: 700; }
-                            Text { text: Math.round(z.postep * 100) + "%"; color: z.aktywne ? Paleta.akcent-jasny : Paleta.zielony; horizontal-alignment: right; }
+                Text { text: "Zarządzaj pobieraniem gier, aktualizacjami i sprawdzaniem plików."; color: Paleta.tekst-slaby; }
+                HorizontalLayout {
+                    spacing: 10px; alignment: start; height: 38px;
+                    Text { text: root.zadania.length == 0 ? "Kolejka jest pusta – zainstaluj grę z biblioteki." : root.kolejka-opis; color: Paleta.tekst-slaby; vertical-alignment: center; }
+                    Rectangle { width: 20px; }
+                    Przycisk { width: 160px; tekst: "⏸ Wstrzymaj wszystko"; klik => { root.wszystkie-pauza(true); } }
+                    Przycisk { width: 150px; tekst: "▶ Wznów wszystko"; glowny: true; klik => { root.wszystkie-pauza(false); } }
+                    Przycisk { width: 160px; tekst: "Wyczyść ukończone"; klik => { root.wyczysc-ukonczone(); } }
+                    Text { text: "Limit prędkości"; color: Paleta.tekst-slaby; vertical-alignment: center; }
+                    ComboBox {
+                        width: 150px;
+                        model: ["bez limitu", "1 MB/s", "2 MB/s", "5 MB/s", "10 MB/s", "25 MB/s", "50 MB/s"];
+                        current-index <=> root.limit-indeks;
+                        selected => { root.ustaw-limit(self.current-index); }
+                    }
+                }
+                for z[i] in root.zadania: Rectangle {
+                    height: 84px; border-radius: 10px; background: Paleta.karta; border-width: 1px; border-color: z.aktywne ? Paleta.akcent : Paleta.ramka;
+                    HorizontalLayout { padding: 12px; spacing: 12px;
+                        VerticalLayout { spacing: 6px; horizontal-stretch: 1;
+                            HorizontalLayout {
+                                Text { text: z.tytul; color: Paleta.tekst; font-weight: 700; overflow: elide; }
+                                Text {
+                                    text: z.stan + (z.zakonczone || z.oczekuje ? "" : "  " + Math.round(z.postep * 100) + "%");
+                                    color: z.stan == "Błąd" ? Paleta.pomaranczowy : z.zakonczone ? Paleta.zielony : Paleta.akcent-jasny;
+                                    horizontal-alignment: right;
+                                }
+                            }
+                            ProgressIndicator { progress: z.postep; }
+                            Text { text: z.opis; color: Paleta.tekst-slaby; font-size: 12px; overflow: elide; }
                         }
-                        ProgressIndicator { progress: z.postep; }
-                        Text { text: z.opis; color: Paleta.tekst-slaby; font-size: 12px; }
+                        if z.oczekuje: Przycisk { width: 44px; tekst: "▲"; klik => { root.zadanie-wyzej(i); } }
+                        if z.aktywne: Przycisk { width: 44px; tekst: z.wstrzymane ? "▶" : "⏸"; klik => { root.zadanie-pauza(i); } }
+                        Przycisk { width: 44px; tekst: "✕"; klik => { root.zadanie-anuluj(i); } }
                     }
                 }
             }

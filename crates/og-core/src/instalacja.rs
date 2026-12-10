@@ -202,16 +202,77 @@ fn katalog_bez_kolizji(k: PathBuf, s: System) -> PathBuf {
     k.with_file_name(nazwa)
 }
 
-/// Postęp – licznik pobranych bajtów (do raportowania z zewnątrz).
+/// Postęp i sterowanie zadaniem pobierania: licznik bajtów, pauza, anulowanie.
+/// Limit prędkości jest wspólny dla wszystkich pobierań w procesie (`ustaw_limit`).
 #[derive(Clone, Default)]
-pub struct Postep(pub Arc<AtomicU64>);
+pub struct Postep {
+    bajty: Arc<AtomicU64>,
+    pauza: Arc<std::sync::atomic::AtomicBool>,
+    anuluj: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Limit pobierania w bajtach na sekundę (0 = bez limitu) i „wiadro żetonów” wspólne dla procesu.
+static LIMIT: AtomicU64 = AtomicU64::new(0);
+static WIADRO: std::sync::Mutex<Option<(std::time::Instant, f64)>> = std::sync::Mutex::new(None);
+
+/// Ustawia wspólny limit prędkości pobierania (B/s, 0 = bez limitu).
+pub fn ustaw_limit(bajtow_na_sekunde: u64) {
+    LIMIT.store(bajtow_na_sekunde, Ordering::Relaxed);
+    *WIADRO.lock().unwrap() = None;
+}
+
+pub fn limit() -> u64 {
+    LIMIT.load(Ordering::Relaxed)
+}
 
 impl Postep {
     pub fn bajty(&self) -> u64 {
-        self.0.load(Ordering::Relaxed)
+        self.bajty.load(Ordering::Relaxed)
     }
-    fn dodaj(&self, n: u64) {
-        self.0.fetch_add(n, Ordering::Relaxed);
+    /// Tożsamość zadania (ten sam licznik = to samo zadanie).
+    pub fn id(&self) -> Arc<AtomicU64> {
+        self.bajty.clone()
+    }
+    pub fn wstrzymaj(&self, tak: bool) {
+        self.pauza.store(tak, Ordering::Relaxed);
+    }
+    pub fn wstrzymane(&self) -> bool {
+        self.pauza.load(Ordering::Relaxed)
+    }
+    pub fn anuluj(&self) {
+        self.anuluj.store(true, Ordering::Relaxed);
+    }
+    pub fn anulowane(&self) -> bool {
+        self.anuluj.load(Ordering::Relaxed)
+    }
+    /// Zalicza pobrane bajty, czeka podczas pauzy, pilnuje limitu prędkości; błąd po anulowaniu.
+    async fn przyjmij(&self, n: u64) -> Result<()> {
+        self.bajty.fetch_add(n, Ordering::Relaxed);
+        loop {
+            if self.anulowane() {
+                bail!("pobieranie anulowane");
+            }
+            if !self.wstrzymane() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        let l = limit();
+        if l > 0 {
+            let czekaj = {
+                let mut w = WIADRO.lock().unwrap();
+                let teraz = std::time::Instant::now();
+                let (ostatnio, zetony) = w.get_or_insert((teraz, l as f64));
+                let nowe = (*zetony + teraz.duration_since(*ostatnio).as_secs_f64() * l as f64).min(l as f64) - n as f64;
+                *ostatnio = teraz;
+                *zetony = nowe;
+                if nowe < 0.0 { -nowe / l as f64 } else { 0.0 }
+            };
+            if czekaj > 0.0 {
+                tokio::time::sleep(std::time::Duration::from_secs_f64(czekaj)).await;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -394,7 +455,7 @@ async fn zapisz_fragmenty(k: &Klient, zrodlo: &Zrodlo, poz: &Pozycja, tmp: &Path
             }
         }
         let b = dane.ok_or(blad)?;
-        postep.dodaj(b.len() as u64);
+        postep.przyjmij(b.len() as u64).await?;
         let d = zlib(&b)?;
         if d.len() as u64 != fr.size || hex_md5(&d) != fr.md5 {
             bail!("fragment {} pliku {} nie zgadza się po rozpakowaniu", fr.md5, poz.path);
@@ -829,7 +890,7 @@ async fn pobierz_do_pliku(k: &Klient, url: &str, cel: &Path, postep: &Postep) ->
     let mut f = fs::File::create(cel)?;
     while let Some(ch) = r.chunk().await? {
         f.write_all(&ch)?;
-        postep.dodaj(ch.len() as u64);
+        postep.przyjmij(ch.len() as u64).await?;
     }
     f.sync_all()?;
     Ok(())
