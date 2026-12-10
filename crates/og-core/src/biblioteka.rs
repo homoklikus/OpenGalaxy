@@ -57,6 +57,12 @@ pub struct OpisWydania {
     pub okladka: Option<String>,
     pub ikona: Option<String>,
     pub systemy: Vec<String>,
+    /// Krótki opis z gamesdb (summary).
+    pub opis: String,
+    /// Gatunki: (slug, nazwa angielska).
+    pub gatunki: Vec<(String, String)>,
+    /// Grafika tła (JPG 1600×650).
+    pub tlo: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -93,6 +99,21 @@ fn opis_z_gamesdb(v: &Value) -> OpisWydania {
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(|s| s.get("slug").and_then(Value::as_str).map(String::from)).collect())
             .unwrap_or_default(),
+        opis: tekst_lokalizowany(gra.get("summary").or(v.get("summary")).unwrap_or(&Value::Null)),
+        gatunki: gra
+            .get("genres")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|g| Some((g.get("slug")?.as_str()?.to_string(), tekst_lokalizowany(g.get("name")?))))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        tlo: gra
+            .get("background")
+            .and_then(|o| o.get("url_format"))
+            .and_then(Value::as_str)
+            .map(|f| f.replace("{formatter}", "_glx_bg_top_padding_7").replace("{ext}", "jpg")),
     }
 }
 

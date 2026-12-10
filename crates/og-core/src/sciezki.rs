@@ -56,6 +56,19 @@ pub struct UstawieniaOgolne {
     /// Język interfejsu graficznego: "pl" | "en"; brak = według języka systemu.
     #[serde(default)]
     pub jezyk_interfejsu: Option<String>,
+    /// Powiadomienia w interfejsie: pobieranie, aktualizacje, zapisy w chmurze (domyślnie tak).
+    #[serde(default)]
+    pub powiadomienia_pobieranie: Option<bool>,
+    #[serde(default)]
+    pub powiadomienia_aktualizacje: Option<bool>,
+    #[serde(default)]
+    pub powiadomienia_chmura: Option<bool>,
+    /// Uruchamiaj OpenGalaxy (w zasobniku) po zalogowaniu do systemu.
+    #[serde(default)]
+    pub autostart: bool,
+    /// Strona po uruchomieniu: 0 biblioteka, 1 pobieranie, 2 zainstalowane.
+    #[serde(default)]
+    pub strona_startowa: u8,
 }
 
 impl UstawieniaOgolne {
@@ -86,6 +99,15 @@ impl UstawieniaOgolne {
     pub fn limit_teraz(&self) -> u64 {
         use chrono::Timelike;
         self.limit_o_godzinie(chrono::Local::now().hour() as u8)
+    }
+    pub fn powiadomienia_pobieranie(&self) -> bool {
+        self.powiadomienia_pobieranie.unwrap_or(true)
+    }
+    pub fn powiadomienia_aktualizacje(&self) -> bool {
+        self.powiadomienia_aktualizacje.unwrap_or(true)
+    }
+    pub fn powiadomienia_chmura(&self) -> bool {
+        self.powiadomienia_chmura.unwrap_or(true)
     }
     pub fn zasobnik(&self) -> bool {
         self.zasobnik.unwrap_or(true)

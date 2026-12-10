@@ -1,19 +1,6 @@
-// OpenGalaxy – interfejs (I6). Układ i kolory według docs/ui (projekty właściciela projektu).
-import { Button, LineEdit, ScrollView, ComboBox, Switch, ProgressIndicator, SpinBox } from "std-widgets.slint";
-
-export global Paleta {
-    out property <color> tlo: #0e1220;
-    out property <color> pasek: #121729;
-    out property <color> karta: #1a2035;
-    out property <color> karta-jasna: #232a44;
-    out property <color> ramka: #2c3555;
-    out property <color> akcent: #5b6ef5;
-    out property <color> akcent-jasny: #7d8cff;
-    out property <color> tekst: #e8ebf5;
-    out property <color> tekst-slaby: #9aa3c0;
-    out property <color> zielony: #4cd47a;
-    out property <color> pomaranczowy: #f0a74b;
-}
+// OpenGalaxy – okno główne. Układ według makiet właściciela projektu (docs/ui).
+import { ScrollView, ComboBox, SpinBox, LineEdit } from "std-widgets.slint";
+import { Paleta, Ikony, Ikona, Przycisk, PrzyciskIkona, Nawigacja, Chip, Odznaka, Pole, Przelacznik, WierszPrzelacznika, Karta, Postep, Lista, Kreska } from "wspolne.slint";
 
 export struct GraKafel {
     id: string,
@@ -29,6 +16,17 @@ export struct GraKafel {
     systemy: string,
     aktualizacja: bool,
     czas-minuty: int,
+    opis: string,
+    tagi: [string],
+    gog: bool,
+}
+
+export struct Polecana {
+    indeks: int,
+    tytul: string,
+    opis: string,
+    tlo: image,
+    zainstalowana: bool,
 }
 
 export struct Zadanie {
@@ -41,11 +39,24 @@ export struct Zadanie {
     wstrzymane: bool,
     zakonczone: bool,
     blad: bool,
+    okladka: image,
+    podtytul: string,
+    predkosc: string,
+    pozostalo: string,
+    pozycja: string,
+    weryfikacja: bool,
+    kiedy: string,
+    gotowe: bool,
 }
 
 export struct DlcWiersz {
     tytul: string,
     posiadane: bool,
+}
+
+export struct Cecha {
+    tytul: string,
+    opis: string,
 }
 
 export struct ZnajomyWiersz {
@@ -55,103 +66,96 @@ export struct ZnajomyWiersz {
     online: bool,
 }
 
-component Przycisk inherits Rectangle {
-    in property <string> tekst;
-    in property <bool> glowny: false;
-    in property <bool> aktywny: true;
-    callback klik();
-    height: 38px;
-    border-radius: 8px;
-    background: !aktywny ? Paleta.karta : glowny ? (dotyk.has-hover ? Paleta.akcent-jasny : Paleta.akcent) : (dotyk.has-hover ? Paleta.karta-jasna : Paleta.karta);
-    border-width: glowny ? 0 : 1px;
-    border-color: Paleta.ramka;
-    opacity: aktywny ? 1 : 0.5;
-    Text {
-        text: root.tekst;
-        color: Paleta.tekst;
-        font-size: 14px;
-        font-weight: root.glowny ? 700 : 500;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    dotyk := TouchArea {
-        enabled: root.aktywny;
-        mouse-cursor: pointer;
-        clicked => { root.klik(); }
-    }
-}
-
-component Zakladka inherits Rectangle {
-    in property <string> tekst;
-    in property <bool> wybrana;
-    callback klik();
-    height: 42px;
-    border-radius: 8px;
-    background: wybrana ? Paleta.akcent.with-alpha(0.35) : (d.has-hover ? Paleta.karta : transparent);
-    border-width: wybrana ? 1px : 0;
-    border-color: Paleta.akcent;
-    Text {
-        x: 16px;
-        text: root.tekst;
-        color: Paleta.tekst;
-        font-size: 15px;
-        font-weight: root.wybrana ? 700 : 400;
-        vertical-alignment: center;
-    }
-    d := TouchArea { mouse-cursor: pointer; clicked => { root.klik(); } }
-}
-
-component Chip inherits Rectangle {
-    in property <string> tekst;
-    in property <bool> wybrany;
-    callback klik();
-    height: 32px;
-    width: t.preferred-width + 28px;
-    border-radius: 16px;
-    background: wybrany ? Paleta.akcent.with-alpha(0.25) : Paleta.karta;
-    border-width: 1px;
-    border-color: wybrany ? Paleta.akcent : Paleta.ramka;
-    t := Text { text: root.tekst; color: Paleta.tekst; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
-    TouchArea { mouse-cursor: pointer; clicked => { root.klik(); } }
-}
+// ------------------------------------------------------------------ kafel i wiersz biblioteki
 
 component Kafel inherits Rectangle {
     in property <GraKafel> gra;
     in property <bool> wybrany;
     callback klik();
-    callback graj();
     callback akcja();
     border-radius: 10px;
     background: Paleta.karta;
     border-width: wybrany ? 2px : 1px;
-    border-color: wybrany ? Paleta.akcent-jasny : Paleta.ramka;
+    border-color: wybrany ? Paleta.akcent-jasny : (d.has-hover ? Paleta.ramka-jasna : Paleta.ramka);
     clip: true;
-    TouchArea { mouse-cursor: pointer; clicked => { root.klik(); } double-clicked => { root.graj(); } }
+    property <length> wys-okladki: self.height - 84px;
+    d := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.klik(); }
+        double-clicked => { root.akcja(); }
+    }
     Rectangle {
-        y: 0; height: parent.height - 78px;
+        y: 0;
+        height: root.wys-okladki;
         background: Paleta.karta-jasna;
         Image { width: 100%; height: 100%; source: root.gra.okladka; image-fit: cover; }
     }
     VerticalLayout {
-        y: parent.height - 78px; height: 78px;
-        padding: 10px; spacing: 4px;
-        Text { text: root.gra.tytul; color: Paleta.tekst; font-size: 13px; font-weight: 700; overflow: elide; }
-        Text {
-            text: root.gra.zainstalowana ? @tr("● Installed ({})", root.gra.system) : @tr("○ Not installed");
-            color: root.gra.zainstalowana ? Paleta.zielony : Paleta.tekst-slaby;
-            font-size: 12px;
+        y: root.wys-okladki;
+        height: 84px;
+        padding: 10px;
+        padding-top: 9px;
+        spacing: 4px;
+        Text { text: root.gra.tytul; color: Paleta.tekst; font-size: 13px; font-weight: 600; overflow: elide; }
+        HorizontalLayout {
+            spacing: 5px;
+            Ikona {
+                y: (parent.height - self.height) / 2;
+                width: 13px; height: 13px;
+                source: root.gra.zainstalowana ? Ikony.check-okrag : Ikony.okrag;
+                kolor: root.gra.zainstalowana ? Paleta.zielony : Paleta.tekst-slaby;
+            }
+            Text {
+                text: root.gra.zainstalowana ? @tr("game" => "Installed") : @tr("game" => "Not installed");
+                color: root.gra.zainstalowana ? Paleta.zielony : Paleta.tekst-slaby;
+                font-size: 11px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
         }
-        Text { text: root.gra.zainstalowana ? root.gra.rozmiar + " • " + root.gra.wersja : root.gra.czas; color: Paleta.tekst-slaby; font-size: 11px; overflow: elide; }
+        HorizontalLayout {
+            Text {
+                text: root.gra.zainstalowana ? root.gra.rozmiar + " • " + root.gra.wersja : root.gra.czas;
+                color: Paleta.tekst-slaby;
+                font-size: 11px;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Rectangle { width: 30px; }
+        }
     }
     if root.gra.aktualizacja: Rectangle {
-        x: parent.width - self.width - 8px; y: 8px; width: 104px; height: 24px; border-radius: 8px; background: Paleta.akcent;
-        Text { text: @tr("⤓ Update"); color: Paleta.tekst; font-size: 11px; font-weight: 700; }
+        x: (parent.width - self.width) / 2;
+        y: 6px;
+        width: z.preferred-width + 16px;
+        height: 22px;
+        border-radius: 6px;
+        background: Paleta.akcent;
+        border-width: 1px;
+        border-color: Paleta.akcent-ramka;
+        z := HorizontalLayout {
+            alignment: center;
+            spacing: 4px;
+            Ikona { y: (parent.height - self.height) / 2; source: Ikony.pobieranie; width: 12px; height: 12px; }
+            Text { text: @tr("Update"); color: Paleta.tekst; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+        }
     }
     Rectangle {
-        x: parent.width - 38px; y: parent.height - 38px; width: 30px; height: 30px; border-radius: 8px;
-        background: przycisk.has-hover ? Paleta.akcent-jasny : Paleta.akcent;
-        Text { text: root.gra.zainstalowana ? "▶" : "⤓"; color: Paleta.tekst; font-size: 13px; }
-        przycisk := TouchArea { mouse-cursor: pointer; clicked => { root.akcja(); } }
+        x: parent.width - 36px;
+        y: parent.height - 34px;
+        width: 28px;
+        height: 26px;
+        border-radius: 6px;
+        background: p.has-hover ? Paleta.akcent-hover : Paleta.akcent;
+        border-width: 1px;
+        border-color: Paleta.akcent-ramka;
+        Ikona {
+            source: root.gra.zainstalowana ? Ikony.graj : Ikony.pobieranie;
+            width: root.gra.zainstalowana ? 11px : 14px;
+            height: root.gra.zainstalowana ? 11px : 14px;
+        }
+        p := TouchArea { mouse-cursor: pointer; clicked => { root.akcja(); } }
     }
 }
 
@@ -160,40 +164,56 @@ component Wiersz inherits Rectangle {
     in property <bool> wybrany;
     callback klik();
     callback akcja();
-    height: 64px;
+    height: 60px;
     border-radius: 10px;
     background: Paleta.karta;
     border-width: wybrany ? 2px : 1px;
     border-color: wybrany ? Paleta.akcent-jasny : Paleta.ramka;
     TouchArea { mouse-cursor: pointer; clicked => { root.klik(); } double-clicked => { root.akcja(); } }
     HorizontalLayout {
-        padding: 8px; spacing: 14px;
-        Rectangle { width: 48px; border-radius: 6px; clip: true; background: Paleta.karta-jasna;
+        padding: 8px;
+        padding-right: 12px;
+        spacing: 14px;
+        Rectangle {
+            width: 44px;
+            border-radius: 6px;
+            clip: true;
+            background: Paleta.karta-jasna;
             Image { width: 100%; height: 100%; source: root.gra.okladka; image-fit: cover; }
         }
-        Text { text: root.gra.tytul; color: Paleta.tekst; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-        Text {
-            width: 210px; vertical-alignment: center; font-size: 12px;
-            text: root.gra.aktualizacja ? @tr("⤓ Update available") : root.gra.zainstalowana ? @tr("● Installed ({})", root.gra.system) : @tr("○ Not installed");
-            color: root.gra.aktualizacja ? Paleta.akcent-jasny : root.gra.zainstalowana ? Paleta.zielony : Paleta.tekst-slaby;
+        Text { text: root.gra.tytul; color: Paleta.tekst; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        HorizontalLayout {
+            width: 190px;
+            spacing: 6px;
+            Ikona {
+                y: (parent.height - self.height) / 2;
+                width: 14px; height: 14px;
+                source: root.gra.aktualizacja ? Ikony.pobieranie : root.gra.zainstalowana ? Ikony.check-okrag : Ikony.okrag;
+                kolor: root.gra.aktualizacja ? Paleta.akcent-jasny : root.gra.zainstalowana ? Paleta.zielony : Paleta.tekst-slaby;
+            }
+            Text {
+                vertical-alignment: center;
+                font-size: 12px;
+                text: root.gra.aktualizacja ? @tr("Update available") : root.gra.zainstalowana ? @tr("game" => "Installed") : @tr("game" => "Not installed");
+                color: root.gra.aktualizacja ? Paleta.akcent-jasny : root.gra.zainstalowana ? Paleta.zielony : Paleta.tekst-slaby;
+            }
         }
-        Text { width: 120px; text: root.gra.zainstalowana ? root.gra.rozmiar : "—"; color: Paleta.tekst-slaby; vertical-alignment: center; font-size: 12px; }
+        Text { width: 110px; text: root.gra.zainstalowana ? root.gra.rozmiar : "—"; color: Paleta.tekst-slaby; vertical-alignment: center; font-size: 12px; }
         Text { width: 130px; text: root.gra.czas; color: Paleta.tekst-slaby; vertical-alignment: center; font-size: 12px; }
-        Rectangle {
-            width: 36px; height: 36px; border-radius: 8px; background: p.has-hover ? Paleta.akcent-jasny : Paleta.akcent;
-            Text { text: root.gra.zainstalowana ? "▶" : "⤓"; color: Paleta.tekst; }
-            p := TouchArea { mouse-cursor: pointer; clicked => { root.akcja(); } }
+        VerticalLayout {
+            alignment: center;
+            PrzyciskIkona {
+                width: 34px; height: 30px;
+                glowny: true;
+                rozmiar-ikony: root.gra.zainstalowana ? 12px : 15px;
+                ikona: root.gra.zainstalowana ? Ikony.graj : Ikony.pobieranie;
+                klik => { root.akcja(); }
+            }
         }
     }
 }
 
-component Pole inherits HorizontalLayout {
-    in property <string> nazwa;
-    in property <string> wartosc;
-    in property <color> kolor: Paleta.tekst;
-    Text { text: root.nazwa; color: Paleta.tekst-slaby; font-size: 13px; }
-    Text { text: root.wartosc; color: root.kolor; font-size: 13px; horizontal-alignment: right; overflow: elide; }
-}
+// ------------------------------------------------------------------ ekran logowania
 
 component EkranLogowania inherits Rectangle {
     in-out property <string> kod;
@@ -201,84 +221,227 @@ component EkranLogowania inherits Rectangle {
     callback otworz-przegladarke();
     callback zaloguj(string);
     callback offline();
+    callback utworz-konto();
+    property <bool> wpisywanie: false;
     background: Paleta.tlo;
-    HorizontalLayout {
-        padding: 48px; spacing: 40px;
-        VerticalLayout {
-            alignment: center; spacing: 16px;
-            Rectangle {
-                width: 220px; height: 30px; border-radius: 15px; background: Paleta.akcent.with-alpha(0.3);
-                Text { text: @tr("WELCOME TO OPENGALAXY"); color: Paleta.akcent-jasny; font-weight: 700; font-size: 13px; }
-            }
-            Text { text: @tr("Your GOG library on Linux"); color: Paleta.tekst; font-size: 36px; font-weight: 800; wrap: word-wrap; }
-            Text {
-                text: @tr("A native, open-source GOG client. Sign in to reach your games, cloud saves and DRM-free ownership — with no telemetry.");
-                color: Paleta.tekst-slaby; font-size: 16px; wrap: word-wrap;
-            }
+    VerticalLayout {
+        max-width: 100000px;
+        // pasek tytułu z logo
+        Rectangle {
+            height: 72px;
+            background: Paleta.tlo-gora;
             HorizontalLayout {
+                padding-left: 24px;
                 spacing: 12px;
-                for c in [
-                    { t: @tr("DRM-free ownership"), o: @tr("Your games are yours forever.") },
-                    { t: @tr("Cloud saves"), o: @tr("Synced just like in GOG Galaxy.") },
-                    { t: @tr("Offline play"), o: @tr("Installed games run without a network.") }
+                Image { y: (parent.height - self.height) / 2; source: Ikony.logo; width: 46px; height: 46px; }
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: "OpenGalaxy"; color: Paleta.tekst; font-size: 24px; font-weight: 700; }
+                    Text { text: @tr("GOG client for Linux"); color: Paleta.tekst-slaby; font-size: 14px; }
+                }
+            }
+            Kreska { y: parent.height - 1px; width: parent.width; }
+        }
+        HorizontalLayout {
+            max-width: 100000px;
+            padding: 28px;
+            spacing: 32px;
+            // lewa część: hasło i zalety
+            Rectangle {
+                horizontal-stretch: 1;
+                max-width: 100000px;
+                border-radius: 18px;
+                clip: true;
+                background: @radial-gradient(circle, #2a3866 0%, #151d36 45%, #0e1116 100%);
+                for g[i] in [
+                    { x: 0.62, y: 0.18, r: 3px }, { x: 0.71, y: 0.33, r: 2px }, { x: 0.83, y: 0.22, r: 2px }, { x: 0.55, y: 0.48, r: 2px },
+                    { x: 0.9, y: 0.55, r: 3px }, { x: 0.68, y: 0.64, r: 2px }, { x: 0.78, y: 0.44, r: 1px }, { x: 0.6, y: 0.75, r: 1px },
+                    { x: 0.95, y: 0.12, r: 1px }, { x: 0.86, y: 0.7, r: 2px }, { x: 0.5, y: 0.3, r: 1px }, { x: 0.74, y: 0.08, r: 1px }
                 ]: Rectangle {
-                    background: Paleta.karta; border-radius: 10px; border-width: 1px; border-color: Paleta.ramka; height: 92px;
-                    VerticalLayout { padding: 14px; spacing: 6px;
-                        Text { text: c.t; color: Paleta.tekst; font-weight: 700; font-size: 14px; }
-                        Text { text: c.o; color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
+                    x: parent.width * g.x; y: parent.height * g.y;
+                    width: g.r * 2; height: g.r * 2; border-radius: g.r;
+                    background: #dfe6ffcc;
+                }
+                Image {
+                    width: min(parent.width * 0.5, parent.height * 0.55);
+                    height: self.width;
+                    x: parent.width - self.width * 0.95; y: parent.height * 0.32;
+                    source: Ikony.logo;
+                    opacity: 0.22;
+                }
+                VerticalLayout {
+                    padding: 36px;
+                    spacing: 16px;
+                    Rectangle {
+                        width: w.preferred-width + 32px;
+                        height: 34px;
+                        border-radius: 17px;
+                        background: Paleta.akcent;
+                        border-width: 1px;
+                        border-color: Paleta.akcent-ramka;
+                        w := Text { text: @tr("WELCOME TO OPENGALAXY"); color: Paleta.tekst; font-weight: 700; font-size: 15px; }
+                    }
+                    Text { text: @tr("Your GOG library on Linux"); color: Paleta.tekst; font-size: 44px; font-weight: 800; wrap: word-wrap; }
+                    Text {
+                        text: @tr("A native, open-source GOG client for Linux. Sign in to reach your games, cloud saves and DRM-free ownership — on your own terms.");
+                        color: Paleta.tekst-slaby; font-size: 19px; wrap: word-wrap;
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        for c in [
+                            { i: Ikony.tag, t: @tr("DRM-free ownership"), o: @tr("Your games are yours forever – play on Linux without limits.") },
+                            { i: Ikony.chmura, t: @tr("Cloud saves"), o: @tr("Sync your progress between devices.") },
+                            { i: Ikony.laptop, t: @tr("Offline play"), o: @tr("Play installed games anywhere, even without the internet.") }
+                        ]: Rectangle {
+                            min-height: 124px;
+                            horizontal-stretch: 1;
+                            min-width: 0;
+                            border-radius: 12px;
+                            background: #151a26e6;
+                            border-width: 1px;
+                            border-color: Paleta.ramka-jasna;
+                            HorizontalLayout {
+                                padding: 18px;
+                                spacing: 14px;
+                                Ikona { source: c.i; width: 40px; height: 40px; kolor: Paleta.akcent-jasny; }
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    Text { text: c.t; color: Paleta.tekst; font-weight: 700; font-size: 17px; wrap: word-wrap; }
+                                    Text { text: c.o; color: Paleta.tekst-slaby; font-size: 14px; wrap: word-wrap; }
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
-        Rectangle {
-            width: 440px; background: Paleta.pasek; border-radius: 16px; border-width: 1px; border-color: Paleta.ramka;
-            VerticalLayout {
-                padding: 32px; spacing: 14px; alignment: center;
-                Text { text: "OpenGalaxy"; color: Paleta.tekst; font-size: 28px; font-weight: 800; horizontal-alignment: center; }
-                Text { text: @tr("Sign in to your GOG account"); color: Paleta.tekst; font-size: 18px; font-weight: 700; horizontal-alignment: center; }
-                Text {
-                    text: @tr("You sign in on the GOG website (your password and 2FA are entered only there). After signing in, copy the address of the page the browser redirected to and paste it below.");
-                    color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; horizontal-alignment: center;
+            // prawa część: logowanie
+            Rectangle {
+                width: 570px;
+                border-radius: 18px;
+                background: Paleta.panel;
+                border-width: 1px;
+                border-color: Paleta.ramka-jasna;
+                VerticalLayout {
+                    padding: 44px;
+                    padding-top: 30px;
+                    spacing: 14px;
+                    alignment: center;
+                    HorizontalLayout { alignment: center; Image { source: Ikony.logo; width: 80px; height: 80px; } }
+                    Text { text: "OpenGalaxy"; color: Paleta.tekst; font-size: 34px; font-weight: 700; horizontal-alignment: center; }
+                    Text { text: @tr("GOG client for Linux"); color: Paleta.tekst-slaby; font-size: 17px; horizontal-alignment: center; }
+                    Rectangle { height: 10px; }
+                    Text { text: @tr("Sign in to your GOG account"); color: Paleta.tekst; font-size: 26px; font-weight: 700; horizontal-alignment: center; }
+                    Text {
+                        text: @tr("You sign in on the GOG website – your password and 2FA are typed only there. OpenGalaxy never sees them.");
+                        color: Paleta.tekst-slaby; font-size: 15px; wrap: word-wrap; horizontal-alignment: center;
+                    }
+                    Rectangle { height: 8px; }
+                    Przycisk {
+                        height: 52px;
+                        tekst: @tr("Sign in via GOG website");
+                        ma-ikone: true; ikona: Ikony.graj; rozmiar-ikony: 18px;
+                        rozmiar-tekstu: 18px;
+                        glowny: true;
+                        klik => { root.otworz-przegladarke(); root.wpisywanie = true; }
+                    }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        Rectangle { horizontal-stretch: 1; Kreska { y: (parent.height - 1px) / 2; width: parent.width; } }
+                        Text { text: @tr("OR"); color: Paleta.tekst-slaby; font-size: 15px; }
+                        Rectangle { horizontal-stretch: 1; Kreska { y: (parent.height - 1px) / 2; width: parent.width; } }
+                    }
+                    if !root.wpisywanie: Przycisk {
+                        height: 48px;
+                        tekst: @tr("Enter verification code");
+                        ma-ikone: true; ikona: Ikony.kod;
+                        rozmiar-tekstu: 16px;
+                        klik => { root.wpisywanie = true; }
+                    }
+                    if root.wpisywanie: VerticalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("After signing in, copy the address of the page the browser opened (it contains code=) and paste it here.");
+                            color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            LineEdit { height: 44px; placeholder-text: @tr("Address with code=… or the code itself"); text <=> root.kod; accepted => { root.zaloguj(root.kod); } }
+                            Przycisk { height: 44px; tekst: @tr("Confirm"); glowny: true; klik => { root.zaloguj(root.kod); } }
+                        }
+                    }
+                    Przycisk {
+                        height: 48px;
+                        tekst: @tr("Continue offline");
+                        ma-ikone: true; ikona: Ikony.laptop;
+                        rozmiar-tekstu: 16px;
+                        klik => { root.offline(); }
+                    }
+                    if root.komunikat != "": Text { text: root.komunikat; color: Paleta.pomaranczowy; font-size: 14px; wrap: word-wrap; horizontal-alignment: center; }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        padding-top: 12px;
+                        Text { text: @tr("No GOG account?"); color: Paleta.tekst; font-size: 16px; }
+                        Text {
+                            text: @tr("Create account") + " ↗";
+                            color: Paleta.akcent-jasny; font-size: 16px; font-weight: 600;
+                            TouchArea { mouse-cursor: pointer; clicked => { root.utworz-konto(); } }
+                        }
+                    }
                 }
-                Przycisk { tekst: @tr("Sign in via GOG website"); glowny: true; klik => { root.otworz-przegladarke(); } }
-                LineEdit { placeholder-text: @tr("Paste the address with code=… or just the code"); text <=> root.kod; }
-                Przycisk { tekst: @tr("Confirm code"); klik => { root.zaloguj(root.kod); } }
-                Przycisk { tekst: @tr("Continue offline"); klik => { root.offline(); } }
-                Text { text: root.komunikat; color: Paleta.pomaranczowy; font-size: 13px; wrap: word-wrap; horizontal-alignment: center; }
             }
         }
     }
 }
 
+// ------------------------------------------------------------------ okno główne
+
 export component Okno inherits Window {
     title: "OpenGalaxy";
-    preferred-width: 1500px;
-    preferred-height: 940px;
-    min-width: 1100px;
-    min-height: 700px;
+    icon: Ikony.logo;
+    preferred-width: 1586px;
+    preferred-height: 992px;
+    min-width: 1200px;
+    min-height: 720px;
     background: Paleta.tlo;
     default-font-size: 14px;
 
     // stan
     in-out property <bool> zalogowany;
     in property <string> uzytkownik;
-    in-out property <int> strona: 0; // 0 biblioteka, 1 zainstalowane, 2 pobieranie, 3 znajomi, 4 ustawienia
+    in property <image> awatar;
+    in property <bool> ma-awatar;
+    in property <int> nieprzeczytane;
+    in-out property <int> strona: 0; // 0 biblioteka, 1 zainstalowane, 2 pobieranie, 3 znajomi, 4 ustawienia, 5 strona gry, 6 sklep
     in property <[GraKafel]> gry;
     in property <string> podsumowanie;
-    in-out property <int> filtr: 0; // 0 wszystkie, 1 zainstalowane, 2 niezainstalowane
+    in-out property <int> filtr: 0; // 0 wszystkie, 1 zainstalowane, 2 niezainstalowane, 3 aktualizacje
     in-out property <string> szukaj;
     in-out property <int> wybrana: -1;
     in property <string> szczegoly-chmura;
+    in property <string> szczegoly-chmura-stan;
+    in property <bool> szczegoly-chmura-ok;
     in property <string> szczegoly-osiagniecia;
+    in property <int> osg-zdobyte;
+    in property <int> osg-wszystkie;
+    in property <[image]> osg-ikony;
     in property <[string]> systemy-wybranej;
     in-out property <int> system-indeks: 0;
     in property <[Zadanie]> zadania;
+    in property <[Zadanie]> ukonczone;
     in property <[ZnajomyWiersz]> znajomi;
     in property <[string]> zdarzenia;
     in property <string> powiadomienie;
     in property <string> komunikat-logowania;
     in-out property <string> kod-logowania;
     in property <bool> ladowanie;
+    // polecane i gatunki
+    in property <[Polecana]> polecane;
+    in-out property <int> polecana: 0;
+    in property <[string]> gatunki;
+    in property <[string]> gatunki-wiecej;
+    in-out property <string> gatunek;
     // ustawienia
     in-out property <bool> ust-czas-gry: true;
     in-out property <bool> ust-chmura: true;
@@ -286,18 +449,37 @@ export component Okno inherits Window {
     in-out property <bool> ust-obecnosc: false;
     in-out property <bool> ust-zasobnik: true;
     in property <string> ust-katalog;
+    in property <string> ust-katalog-instalatorow;
     in-out property <bool> ust-auto-aktualizacje: false;
     in-out property <int> ust-jezyk-indeks: 0;
-    callback ustaw-jezyk(int);
     in-out property <bool> ust-harmonogram: false;
-    in-out property <int> ust-limit-od: 8;
-    in-out property <int> ust-limit-do: 22;
+    in-out property <int> ust-limit-od: 22;
+    in-out property <int> ust-limit-do: 8;
+    in-out property <bool> ust-pow-pobieranie: true;
+    in-out property <bool> ust-pow-aktualizacje: true;
+    in-out property <bool> ust-pow-chmura: true;
+    in-out property <int> ust-autostart: 0; // 0 nic, 1 uruchom w zasobniku
+    in-out property <int> ust-start-strona: 0; // 0 biblioteka, 1 pobieranie, 2 zainstalowane
+    in-out property <int> ust-sekcja: 0;
+    in property <string> konto-email;
+    in property <int> konto-gier;
+    in property <string> dysk-opis;
+    in property <float> dysk-zajete;
+    in property <string> dysk-wolne;
+    in property <string> predkosc-teraz;
+    in property <string> predkosc-wykres;
+    in property <string> predkosc-wypelnienie;
     in property <[string]> runnery;
     in-out property <int> runner-indeks: 0;
+    in property <string> wersja;
+    in property <string> stan-wersji;
+    in property <bool> wersja-aktualna;
 
+    callback ustaw-jezyk(int);
     callback otworz-przegladarke();
     callback zaloguj(string);
     callback offline();
+    callback utworz-konto();
     callback wyloguj();
     callback filtruj();
     callback wybierz(int);
@@ -315,6 +497,10 @@ export component Okno inherits Window {
     callback zadanie-pauza(int);
     callback akcja-kafla(int);
     callback synchronizuj(int);
+    callback otworz-katalog(string);
+    callback zarzadzaj-kontem();
+    callback otworz-folder-ukonczonego(int);
+    callback graj-ukonczone(int);
     // biblioteka: sortowanie i widok
     in-out property <int> sortowanie: 0; // 0 ostatnio grane, 1 A–Z, 2 Z–A, 3 rozmiar, 4 czas gry
     in-out property <bool> widok-listy: false;
@@ -340,30 +526,26 @@ export component Okno inherits Window {
     callback wyczysc-ukonczone();
     callback ustaw-limit(int);
     in property <string> kolejka-opis;
+    in property <string> ukonczone-opis;
     in-out property <int> limit-indeks: 0;
+    in-out property <int> pobieranie-zakladka: 0;
     // strona gry (strona == 5)
     in property <string> sg-tytul;
     in property <image> sg-tlo;
+    in property <image> sg-okladka;
     in property <string> sg-opis;
+    in property <string> sg-opis-krotki;
     in property <string> sg-cechy;
+    in property <[Cecha]> sg-cechy-lista;
     in property <string> sg-info;
     in property <string> sg-tagi;
+    in property <[string]> sg-tagi-lista;
     in property <[image]> sg-zrzuty;
     in property <[DlcWiersz]> sg-dlc;
     in property <string> sg-dziennik;
     in property <bool> sg-ladowanie;
     in-out property <int> sg-zakladka: 0;
     in-out property <int> sg-zrzut: 0;
-    in property <string> wersja;
-    in property <string> stan-wersji;
-
-    if !root.zalogowany: EkranLogowania {
-        kod <=> root.kod-logowania;
-        komunikat: root.komunikat-logowania;
-        otworz-przegladarke => { root.otworz-przegladarke(); }
-        zaloguj(k) => { root.zaloguj(k); }
-        offline => { root.offline(); }
-    }
 
     in property <bool> mozna-wstecz;
     in property <bool> mozna-dalej;
@@ -372,7 +554,23 @@ export component Okno inherits Window {
     callback dalej();
     changed strona => { root.zmiana-strony(root.strona); }
 
+    property <bool> jest-wybrana: root.wybrana >= 0 && root.wybrana < root.gry.length;
+    property <GraKafel> gw: root.jest-wybrana ? root.gry[root.wybrana] : { tytul: "" };
+
+    if !root.zalogowany: EkranLogowania {
+        width: 100%;
+        height: 100%;
+        kod <=> root.kod-logowania;
+        komunikat: root.komunikat-logowania;
+        otworz-przegladarke => { root.otworz-przegladarke(); }
+        zaloguj(k) => { root.zaloguj(k); }
+        offline => { root.offline(); }
+        utworz-konto => { root.utworz-konto(); }
+    }
+
     if root.zalogowany: FocusScope {
+      width: 100%;
+      height: 100%;
       init => { self.focus(); }
       key-pressed(e) => {
         if e.modifiers.control && (e.text == "k" || e.text == "K" || e.text == "f" || e.text == "F") {
@@ -386,397 +584,1618 @@ export component Okno inherits Window {
         reject
       }
       HorizontalLayout {
-        // ---------------- pasek boczny
+        max-width: 100000px;
+        // ================================================================ pasek boczny
         Rectangle {
             width: 236px;
             background: Paleta.pasek;
+            Rectangle { x: parent.width - 1px; width: 1px; background: Paleta.ramka; }
             VerticalLayout {
-                padding: 16px; spacing: 6px;
-                VerticalLayout {
-                    padding-bottom: 18px;
-                    Text { text: "OpenGalaxy"; color: Paleta.tekst; font-size: 22px; font-weight: 800; }
-                    Text { text: @tr("GOG client for Linux"); color: Paleta.tekst-slaby; font-size: 12px; }
+                padding: 10px;
+                padding-top: 14px;
+                spacing: 4px;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-bottom: 26px;
+                    spacing: 10px;
+                    Image { y: (parent.height - self.height) / 2; source: Ikony.logo; width: 52px; height: 52px; }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "OpenGalaxy"; color: Paleta.tekst; font-size: 23px; font-weight: 700; }
+                        Text { text: @tr("GOG client for Linux"); color: Paleta.tekst-slaby; font-size: 14px; }
+                    }
                 }
-                Zakladka { tekst: @tr("Library"); wybrana: root.strona == 0; klik => { root.strona = 0; root.filtr = 0; root.filtruj(); } }
-                Zakladka { tekst: @tr("Installed"); wybrana: root.strona == 1; klik => { root.strona = 1; root.filtr = 1; root.filtruj(); } }
-                Zakladka { tekst: @tr("Downloads"); wybrana: root.strona == 2; klik => { root.strona = 2; } }
-                Rectangle { height: 1px; background: Paleta.ramka; }
-                Zakladka { tekst: @tr("Friends"); wybrana: root.strona == 3; klik => { root.strona = 3; } }
-                Zakladka { tekst: @tr("Settings"); wybrana: root.strona == 4; klik => { root.strona = 4; } }
-                Rectangle { }
+                Nawigacja { tekst: @tr("Home"); ikona: Ikony.dom; wybrana: false; klik => { root.strona = 0; root.filtr = 0; root.gatunek = ""; root.szukaj = ""; root.filtruj(); } }
+                Nawigacja { tekst: @tr("Library"); ikona: Ikony.biblioteka; wybrana: root.strona == 0 || root.strona == 5; klik => { root.strona = 0; root.filtr = 0; root.filtruj(); } }
+                Nawigacja { tekst: @tr("Store"); ikona: Ikony.sklep; wybrana: root.strona == 6; klik => { root.strona = 6; } }
+                Nawigacja { tekst: @tr("Installed"); ikona: Ikony.zainstalowane; wybrana: root.strona == 1; klik => { root.strona = 1; root.filtr = 1; root.filtruj(); } }
+                Nawigacja { tekst: @tr("Downloads"); ikona: Ikony.pobieranie; wybrana: root.strona == 2; klik => { root.strona = 2; } }
+                Rectangle { height: 14px; Kreska { width: parent.width - 12px; x: 6px; } }
+                Nawigacja { tekst: @tr("Friends"); ikona: Ikony.znajomi; wybrana: root.strona == 3; klik => { root.strona = 3; } }
+                Nawigacja { tekst: @tr("Settings"); ikona: Ikony.ustawienia; wybrana: root.strona == 4; klik => { root.strona = 4; } }
+                Rectangle { vertical-stretch: 1; }
+                // karta „wszystkie gry w jednym miejscu”
                 Rectangle {
-                    height: 150px; border-radius: 12px; background: Paleta.karta; border-width: 1px; border-color: Paleta.ramka;
-                    VerticalLayout { padding: 14px; spacing: 6px;
-                        Text { text: @tr("All your GOG games in one place."); color: Paleta.tekst; font-weight: 700; font-size: 15px; wrap: word-wrap; }
-                        Text { text: @tr("✓ DRM-free\n✓ Yours forever\n✓ Play offline\n✓ No telemetry"); color: Paleta.tekst-slaby; font-size: 12px; }
+                    height: 238px;
+                    border-radius: 12px;
+                    clip: true;
+                    background: @linear-gradient(160deg, #1b2233 0%, #161c2b 60%, #1d2b5a 100%);
+                    border-width: 1px;
+                    border-color: Paleta.ramka-jasna;
+                    Path {
+                        width: 100%; height: 100%;
+                        viewbox-width: 200; viewbox-height: 200;
+                        commands: "M -10 175 C 50 150 120 190 210 120";
+                        stroke: #5b75d4aa; stroke-width: 2px;
+                    }
+                    Path {
+                        width: 100%; height: 100%;
+                        viewbox-width: 200; viewbox-height: 200;
+                        commands: "M -10 190 C 60 160 130 200 210 140";
+                        stroke: #7d97f566; stroke-width: 1px;
+                    }
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 6px;
+                        Ikona { source: Ikony.pad; width: 38px; height: 38px; kolor: Paleta.akcent-jasny; }
+                        Text { text: @tr("All your GOG games in one place."); color: Paleta.tekst; font-weight: 700; font-size: 19px; wrap: word-wrap; }
+                        for z in [@tr("DRM-free"), @tr("Yours forever"), @tr("Play offline")]: HorizontalLayout {
+                            spacing: 8px;
+                            Ikona { y: (parent.height - self.height) / 2; source: Ikony.check; width: 15px; height: 15px; }
+                            Text { text: z; color: Paleta.tekst; font-size: 14px; }
+                        }
                     }
                 }
             }
         }
 
-        // ---------------- część główna
+        // ================================================================ część główna
         VerticalLayout {
             horizontal-stretch: 1;
-            padding: 16px; spacing: 14px;
-            // pasek górny
-            HorizontalLayout {
-                spacing: 12px; height: 44px;
-                Przycisk { width: 44px; tekst: "‹"; aktywny: root.mozna-wstecz; klik => { root.wstecz(); } }
-                Przycisk { width: 44px; tekst: "›"; aktywny: root.mozna-dalej; klik => { root.dalej(); } }
-                szukajka := LineEdit {
-                    placeholder-text: @tr("Search your library…  (Ctrl+K)");
-                    text <=> root.szukaj;
-                    edited => { root.filtruj(); }
-                }
-                Przycisk { width: 110px; tekst: root.ladowanie ? @tr("Loading…") : @tr("Refresh"); klik => { root.odswiez(); } }
-                Rectangle {
-                    width: 200px; border-radius: 8px; background: Paleta.karta;
-                    Text { text: "🐧 " + root.uzytkownik; color: Paleta.tekst; font-size: 14px; }
+            max-width: 100000px;
+            // ---------------- pasek górny
+            Rectangle {
+                height: 64px;
+                max-width: 100000px;
+                background: Paleta.tlo-gora;
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 12px;
+                    padding-bottom: 10px;
+                    spacing: 6px;
+                    PrzyciskIkona { width: 40px; height: 40px; ikona: Ikony.wstecz; aktywny: root.mozna-wstecz; klik => { root.wstecz(); } }
+                    PrzyciskIkona { width: 40px; height: 40px; ikona: Ikony.dalej; aktywny: root.mozna-dalej; klik => { root.dalej(); } }
+                    Rectangle { horizontal-stretch: 1; min-width: 20px; }
+                    // wyszukiwarka
+                    Rectangle {
+                        horizontal-stretch: 6;
+                        max-width: 580px;
+                        min-width: 260px;
+                        border-radius: 9px;
+                        background: #12161c;
+                        border-width: 1px;
+                        border-color: szukajka.has-focus ? Paleta.akcent-ramka : Paleta.ramka-jasna;
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 8px;
+                            spacing: 12px;
+                            Ikona { y: (parent.height - self.height) / 2; source: Ikony.szukaj; width: 20px; height: 20px; }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                szukajka := TextInput {
+                                    width: 100%;
+                                    vertical-alignment: center;
+                                    color: Paleta.tekst;
+                                    font-size: 15px;
+                                    text <=> root.szukaj;
+                                    single-line: true;
+                                    edited => {
+                                        if root.strona != 0 && root.strona != 1 { root.strona = 0; }
+                                        root.filtruj();
+                                    }
+                                }
+                                if root.szukaj == "": Text {
+                                    width: 100%;
+                                    text: @tr("Search games, store or library…");
+                                    color: Paleta.tekst-slaby;
+                                    font-size: 15px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: skrot.preferred-width + 14px;
+                                height: 24px;
+                                border-radius: 6px;
+                                background: Paleta.przycisk;
+                                border-width: 1px;
+                                border-color: Paleta.ramka-jasna;
+                                skrot := Text { text: "Ctrl + K"; color: Paleta.tekst-slaby; font-size: 12px; }
+                            }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; min-width: 20px; }
+                    // dzwonek
+                    Rectangle {
+                        width: 46px;
+                        PrzyciskIkona {
+                            width: 42px; height: 42px;
+                            bez-tla: true;
+                            rozmiar-ikony: 24px;
+                            ikona: Ikony.dzwonek;
+                            klik => { root.strona = 3; }
+                        }
+                        if root.nieprzeczytane > 0: Rectangle {
+                            x: 26px; y: 5px;
+                            width: 11px; height: 11px; border-radius: 5.5px;
+                            background: Paleta.akcent-jasny;
+                            border-width: 2px; border-color: Paleta.tlo-gora;
+                        }
+                    }
+                    // konto
+                    Rectangle {
+                        width: 190px;
+                        border-radius: 9px;
+                        background: konto.has-hover ? Paleta.przycisk : transparent;
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 8px;
+                            spacing: 10px;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 36px; height: 36px; border-radius: 18px; clip: true;
+                                background: Paleta.akcent-tlo;
+                                if root.ma-awatar: Image { width: 100%; height: 100%; source: root.awatar; image-fit: cover; }
+                                if !root.ma-awatar: Ikona { source: Ikony.uzytkownik; width: 22px; height: 22px; }
+                            }
+                            Text { text: root.uzytkownik; color: Paleta.tekst; font-size: 16px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            Ikona { y: (parent.height - self.height) / 2; source: Ikony.chevron-dol; width: 16px; height: 16px; }
+                        }
+                        konto := TouchArea { mouse-cursor: pointer; clicked => { menu-konta.show(); } }
+                        menu-konta := PopupWindow {
+                            x: 0; y: parent.height + 4px;
+                            width: 230px;
+                            Rectangle {
+                                background: Paleta.karta-jasna;
+                                border-radius: 10px;
+                                border-width: 1px;
+                                border-color: Paleta.ramka-jasna;
+                                VerticalLayout {
+                                    padding: 6px;
+                                    for m[i] in [
+                                        { i: Ikony.uzytkownik, t: @tr("Account settings") },
+                                        { i: Ikony.odswiez, t: @tr("Refresh library") },
+                                        { i: Ikony.link, t: @tr("Manage account on GOG") },
+                                        { i: Ikony.wyloguj, t: @tr("Sign out") }
+                                    ]: Rectangle {
+                                        height: 38px;
+                                        border-radius: 7px;
+                                        background: tm1.has-hover ? Paleta.przycisk-hover : transparent;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            spacing: 10px;
+                                            Ikona { y: (parent.height - self.height) / 2; source: m.i; width: 17px; height: 17px; }
+                                            Text { text: m.t; color: Paleta.tekst; vertical-alignment: center; }
+                                        }
+                                        tm1 := TouchArea {
+                                            clicked => {
+                                                if i == 0 { root.strona = 4; root.ust-sekcja = 6; }
+                                                if i == 1 { root.odswiez(); }
+                                                if i == 2 { root.zarzadzaj-kontem(); }
+                                                if i == 3 { root.wyloguj(); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
-            // ---------- biblioteka / zainstalowane
-            if root.strona <= 1: HorizontalLayout {
+            // ---------------- zawartość
+            HorizontalLayout {
+                vertical-stretch: 1;
+                max-width: 100000px;
+                padding-left: 14px;
+                padding-right: 6px;
+                padding-bottom: 12px;
                 spacing: 16px;
-                VerticalLayout {
-                    spacing: 10px;
-                    Text { text: root.strona == 0 ? @tr("Your library") : @tr("Installed"); color: Paleta.tekst; font-size: 26px; font-weight: 800; }
-                    Text { text: root.podsumowanie; color: Paleta.tekst-slaby; font-size: 13px; }
+
+                // ========================== biblioteka / zainstalowane
+                if root.strona <= 1: VerticalLayout {
+                    horizontal-stretch: 1;
+                    max-width: 100000px;
+                    spacing: 12px;
+                    // baner „Polecane”
+                    if root.strona == 0 && root.polecane.length > 0 && root.szukaj == "": Rectangle {
+                        height: 250px;
+                        border-radius: 14px;
+                        clip: true;
+                        background: Paleta.karta;
+                        border-width: 1px;
+                        border-color: Paleta.ramka;
+                        property <Polecana> p: root.polecane[min(root.polecana, root.polecane.length - 1)];
+                        Image { width: 100%; height: 100%; source: p.tlo; image-fit: cover; }
+                        Rectangle { background: @linear-gradient(90deg, #0e1116f2 0%, #0e1116cc 38%, #0e111600 75%); }
+                        VerticalLayout {
+                            padding: 30px;
+                            padding-top: 26px;
+                            spacing: 10px;
+                            alignment: start;
+                            Rectangle {
+                                width: pl.preferred-width + 26px;
+                                height: 26px;
+                                border-radius: 13px;
+                                background: Paleta.akcent;
+                                border-width: 1px;
+                                border-color: Paleta.akcent-ramka;
+                                pl := Text { text: @tr("FEATURED"); color: Paleta.tekst; font-size: 12px; font-weight: 700; }
+                            }
+                            Text { text: p.tytul; color: Paleta.tekst; font-size: 32px; font-weight: 700; overflow: elide; }
+                            HorizontalLayout { Text { max-width: 440px; height: 64px; text: p.opis; color: Paleta.tekst-slaby; font-size: 14px; wrap: word-wrap; overflow: elide; } Rectangle { } }
+                            HorizontalLayout {
+                                spacing: 14px;
+                                
+                                Przycisk {
+                                    width: 134px; height: 44px;
+                                    glowny: true;
+                                    ma-ikone: true;
+                                    ikona: p.zainstalowana ? Ikony.graj : Ikony.pobieranie;
+                                    rozmiar-ikony: 16px;
+                                    rozmiar-tekstu: 17px;
+                                    tekst: p.zainstalowana ? @tr("Play") : @tr("Install");
+                                    klik => { if p.indeks >= 0 { root.wybrana = p.indeks; root.akcja-kafla(p.indeks); } }
+                                }
+                                Przycisk {
+                                    height: 44px;
+                                    tekst: @tr("Show in library");
+                                    rozmiar-tekstu: 15px;
+                                    klik => { if p.indeks >= 0 { root.wybrana = p.indeks; root.wybierz(p.indeks); } }
+                                }
+Rectangle { horizontal-stretch: 1; }
+}
+                        }
+                        HorizontalLayout {
+                            width: root.polecane.length * 18px - 8px;
+                            x: parent.width - self.width - 22px;
+                            y: parent.height - 26px;
+                            height: 10px;
+                            spacing: 8px;
+                            for q[i] in root.polecane: Rectangle {
+                                width: 10px; height: 10px; border-radius: 5px;
+                                background: i == root.polecana ? Paleta.akcent-jasny : #ffffff55;
+                                TouchArea { mouse-cursor: pointer; clicked => { root.polecana = i; } }
+                            }
+                        }
+                        Timer {
+                            interval: 9s;
+                            running: root.polecane.length > 1;
+                            triggered => { root.polecana = Math.mod(root.polecana + 1, root.polecane.length); }
+                        }
+                    }
+                    // nagłówek
                     HorizontalLayout {
-                        spacing: 8px; alignment: start; height: 36px;
+                        padding-left: 6px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text { text: root.strona == 0 ? @tr("Your library") : @tr("Installed"); color: Paleta.tekst; font-size: 28px; font-weight: 700; }
+                            Text { text: root.podsumowanie; color: Paleta.tekst-slaby; font-size: 14px; overflow: elide; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 196px; height: 38px;
+                                border-radius: 8px;
+                                background: Paleta.przycisk;
+                                border-width: 1px;
+                                border-color: Paleta.ramka-jasna;
+                                HorizontalLayout {
+                                    padding-left: 14px; padding-right: 10px; spacing: 6px;
+                                    Text { text: @tr("Sort:"); color: Paleta.tekst-slaby; vertical-alignment: center; }
+                                    Text {
+                                        text: [@tr("Recently played"), @tr("Name A–Z"), @tr("Name Z–A"), @tr("Size"), @tr("Play time")][root.sortowanie];
+                                        color: Paleta.tekst; vertical-alignment: center; horizontal-stretch: 1; overflow: elide;
+                                    }
+                                    Ikona { y: (parent.height - self.height) / 2; source: Ikony.chevron-dol; width: 15px; height: 15px; }
+                                }
+                                TouchArea { mouse-cursor: pointer; clicked => { menu-sort.show(); } }
+                                menu-sort := PopupWindow {
+                                    x: 0; y: parent.height + 4px; width: parent.width;
+                                    Rectangle {
+                                        background: Paleta.karta-jasna; border-radius: 10px; border-width: 1px; border-color: Paleta.ramka-jasna;
+                                        VerticalLayout {
+                                            padding: 6px;
+                                            for s[i] in [@tr("Recently played"), @tr("Name A–Z"), @tr("Name Z–A"), @tr("Size"), @tr("Play time")]: Rectangle {
+                                                height: 34px; border-radius: 7px;
+                                                background: ts1.has-hover ? Paleta.przycisk-hover : (i == root.sortowanie ? Paleta.akcent-tlo : transparent);
+                                                Text { x: 12px; text: s; color: Paleta.tekst; vertical-alignment: center; }
+                                                ts1 := TouchArea { clicked => { root.sortowanie = i; root.filtruj(); } }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    width: 40px; height: 38px; border-radius: 8px;
+                                    background: !root.widok-listy ? Paleta.akcent-tlo : Paleta.przycisk;
+                                    border-width: 1px; border-color: !root.widok-listy ? Paleta.akcent-ramka : Paleta.ramka-jasna;
+                                    Ikona { source: Ikony.siatka; width: 18px; height: 18px; }
+                                    TouchArea { mouse-cursor: pointer; clicked => { root.widok-listy = false; } }
+                                }
+                                Rectangle {
+                                    width: 40px; height: 38px; border-radius: 8px;
+                                    background: root.widok-listy ? Paleta.akcent-tlo : transparent;
+                                    border-width: root.widok-listy ? 1px : 0; border-color: Paleta.akcent-ramka;
+                                    Ikona { source: Ikony.lista; width: 20px; height: 20px; }
+                                    TouchArea { mouse-cursor: pointer; clicked => { root.widok-listy = true; } }
+                                }
+                            }
+                        }
+                    }
+                    // filtry
+                    Rectangle {
+                      height: 36px;
+                      Flickable {
+                        width: 100%;
+                        height: 100%;
+                        content-width: max(self.width, filtry.preferred-width);
+                        interactive: filtry.preferred-width > self.width;
+                      filtry := HorizontalLayout {
+                        padding-left: 4px;
+                        spacing: 10px;
+                        
+                        height: 36px;
                         Chip { tekst: @tr("All games ({})", root.licz-wszystkie); wybrany: root.filtr == 0; klik => { root.filtr = 0; root.filtruj(); } }
                         Chip { tekst: @tr("Installed ({})", root.licz-zainstalowane); wybrany: root.filtr == 1; klik => { root.filtr = 1; root.filtruj(); } }
                         Chip { tekst: @tr("Not installed ({})", root.licz-wszystkie - root.licz-zainstalowane); wybrany: root.filtr == 2; klik => { root.filtr = 2; root.filtruj(); } }
-                        Chip { tekst: @tr("Updates ({})", root.licz-aktualizacje); wybrany: root.filtr == 3; klik => { root.filtr = 3; root.filtruj(); } }
-                        Rectangle { horizontal-stretch: 1; }
-                        Text { text: @tr("Sort:"); color: Paleta.tekst-slaby; vertical-alignment: center; }
-                        ComboBox {
-                            width: 170px;
-                            model: [@tr("Recently played"), @tr("Name A–Z"), @tr("Name Z–A"), @tr("Size"), @tr("Play time")];
-                            current-index <=> root.sortowanie;
-                            selected => { root.filtruj(); }
+                        Chip { tekst: @tr("Updates ({})", root.licz-aktualizacje); wybrany: root.filtr == 3; kropka: root.licz-aktualizacje > 0; klik => { root.filtr = 3; root.filtruj(); } }
+                        for g in root.gatunki: Chip {
+                            tekst: g;
+                            wybrany: root.gatunek == g;
+                            klik => { root.gatunek = root.gatunek == g ? "" : g; root.filtruj(); }
                         }
-                        Chip { tekst: "▦"; wybrany: !root.widok-listy; klik => { root.widok-listy = false; } }
-                        Chip { tekst: "☷"; wybrany: root.widok-listy; klik => { root.widok-listy = true; } }
+                        if root.gatunki-wiecej.length > 0: Rectangle {
+                            width: wiecej.width;
+                            height: 34px;
+                            wiecej := Chip {
+                                tekst: @tr("+ More");
+                                ma-ikone: true;
+                                ikona: Ikony.chevron-dol;
+                                klik => { menu-gatunki.show(); }
+                            }
+                            menu-gatunki := PopupWindow {
+                                x: 0; y: parent.height + 4px; width: 220px;
+                                Rectangle {
+                                    background: Paleta.karta-jasna; border-radius: 10px; border-width: 1px; border-color: Paleta.ramka-jasna;
+                                    VerticalLayout {
+                                        padding: 6px;
+                                        for g in root.gatunki-wiecej: Rectangle {
+                                            height: 32px; border-radius: 7px;
+                                            background: tg1.has-hover ? Paleta.przycisk-hover : (root.gatunek == g ? Paleta.akcent-tlo : transparent);
+                                            Text { x: 12px; text: g; color: Paleta.tekst; vertical-alignment: center; }
+                                            tg1 := TouchArea { clicked => { root.gatunek = root.gatunek == g ? "" : g; root.filtruj(); } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+Rectangle { horizontal-stretch: 1; }
+}
                     }
+                    }
+                    // lista
                     if root.widok-listy: Flickable {
-                        content-height: root.gry.length * 72px;
+                        vertical-stretch: 1;
+                        content-height: root.gry.length * 68px;
                         for g[i] in root.gry: Wiersz {
-                            x: 0; y: i * 72px; width: parent.width - 6px;
+                            x: 2px; y: i * 68px; width: parent.width - 10px;
                             gra: g;
                             wybrany: i == root.wybrana;
                             klik => { root.wybrana = i; root.wybierz(i); }
                             akcja => { root.akcja-kafla(i); }
                         }
                     }
+                    // siatka
                     if !root.widok-listy: siatka := Flickable {
-                        property <length> kw: 168px;
-                        property <length> kh: 300px;
-                        property <length> odstep: 14px;
-                        property <int> kolumny: max(1, Math.floor((self.width + self.odstep) / (self.kw + self.odstep)));
-                        content-height: Math.ceil(root.gry.length / self.kolumny) * (self.kh + self.odstep);
+                        vertical-stretch: 1;
+                        max-width: 100000px;
+                        property <length> odstep: 12px;
+                        property <int> kolumny: max(2, Math.floor((self.width - 4px + self.odstep) / (150px + self.odstep)));
+                        property <length> kw: (self.width - 6px - (self.kolumny - 1) * self.odstep) / self.kolumny;
+                        property <length> kh: self.kw * 1.07 + 84px;
+                        content-height: Math.ceil(root.gry.length / self.kolumny) * (self.kh + self.odstep) + 4px;
                         for g[i] in root.gry: Kafel {
-                            x: Math.mod(i, siatka.kolumny) * (siatka.kw + siatka.odstep);
-                            y: Math.floor(i / siatka.kolumny) * (siatka.kh + siatka.odstep);
+                            x: 2px + Math.mod(i, siatka.kolumny) * (siatka.kw + siatka.odstep);
+                            y: 2px + Math.floor(i / siatka.kolumny) * (siatka.kh + siatka.odstep);
                             width: siatka.kw;
                             height: siatka.kh;
                             gra: g;
                             wybrany: i == root.wybrana;
                             klik => { root.wybrana = i; root.wybierz(i); }
-                            graj => { root.akcja-kafla(i); }
                             akcja => { root.akcja-kafla(i); }
                         }
                     }
                 }
-                // panel gry
-                if root.wybrana >= 0 && root.wybrana < root.gry.length: Rectangle {
-                    width: 330px; background: Paleta.pasek; border-radius: 14px; border-width: 1px; border-color: Paleta.ramka;
-                    VerticalLayout {
-                        padding: 14px; spacing: 10px;
+
+                // ========================== strona gry
+                if root.strona == 5: Flickable {
+                    horizontal-stretch: 1;
+                    max-width: 100000px;
+                    content-height: sg.preferred-height;
+                    sg := VerticalLayout {
+                        width: parent.width - 4px;
+                        spacing: 16px;
+                        alignment: start;
                         Rectangle {
-                            height: 180px; border-radius: 10px; clip: true; background: Paleta.karta-jasna;
-                            Image { width: 100%; height: 100%; source: root.gry[root.wybrana].okladka; image-fit: cover; }
-                        }
-                        Text { text: root.gry[root.wybrana].tytul; color: Paleta.tekst; font-size: 20px; font-weight: 800; wrap: word-wrap; }
-                        Przycisk { tekst: @tr("Game page  ›"); klik => { root.otworz-strone(root.wybrana); } }
-                        if root.gry[root.wybrana].zainstalowana: Przycisk { tekst: @tr("▶  Play"); glowny: true; klik => { root.graj(root.wybrana); } }
-                        if !root.gry[root.wybrana].zainstalowana: Przycisk { tekst: @tr("⤓  Install…"); glowny: true; klik => { root.dlg-otworz(root.wybrana, false); } }
-                        if root.gry[root.wybrana].zainstalowana: HorizontalLayout {
-                            spacing: 8px;
-                            Przycisk { tekst: @tr("✓ Verify files"); klik => { root.sprawdz(root.wybrana); } }
-                            Przycisk { tekst: @tr("↑ Update"); klik => { root.aktualizuj(root.wybrana); } }
-                        }
-                        Przycisk { tekst: @tr("⤓ Offline installer…"); klik => { root.dlg-otworz(root.wybrana, true); } }
-                        if root.gry[root.wybrana].zainstalowana: HorizontalLayout {
-                            spacing: 8px;
-                            Przycisk { tekst: @tr("📁 Folder"); klik => { root.otworz-folder(root.wybrana); } }
-                            Przycisk { tekst: @tr("Uninstall"); klik => { root.odinstaluj(root.wybrana); } }
-                        }
-                        Rectangle { height: 1px; background: Paleta.ramka; }
-                        Pole { nazwa: @tr("Status"); wartosc: root.gry[root.wybrana].zainstalowana ? @tr("game" => "Installed") : @tr("game" => "Not installed"); kolor: root.gry[root.wybrana].zainstalowana ? Paleta.zielony : Paleta.tekst; }
-                        Pole { nazwa: @tr("Version"); wartosc: root.gry[root.wybrana].wersja; }
-                        Pole { nazwa: @tr("Size"); wartosc: root.gry[root.wybrana].rozmiar; }
-                        Pole { nazwa: @tr("Systems"); wartosc: root.gry[root.wybrana].systemy; }
-                        Pole { nazwa: @tr("Last played"); wartosc: root.gry[root.wybrana].ostatnio; }
-                        Pole { nazwa: @tr("Play time"); wartosc: root.gry[root.wybrana].czas; }
-                        Rectangle { height: 1px; background: Paleta.ramka; }
-                        Text { text: @tr("☁  Cloud saves"); color: Paleta.tekst; font-weight: 700; }
-                        Text { text: root.szczegoly-chmura; color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
-                        if root.gry[root.wybrana].zainstalowana && root.gry[root.wybrana].system == "windows": Przycisk { tekst: @tr("☁ Sync now"); klik => { root.synchronizuj(root.wybrana); } }
-                        Text { text: @tr("🏆  Achievements"); color: Paleta.tekst; font-weight: 700; }
-                        Text { text: root.szczegoly-osiagniecia; color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
-                        if root.gry[root.wybrana].zainstalowana && root.gry[root.wybrana].system == "windows": HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: @tr("Runner"); color: Paleta.tekst-slaby; vertical-alignment: center; }
-                            ComboBox {
-                                model: root.runnery;
-                                current-index <=> root.runner-indeks;
-                                selected(v) => { root.ustaw-runner(root.wybrana, v); }
+                            height: 292px;
+                            border-radius: 14px;
+                            clip: true;
+                            background: Paleta.karta;
+                            border-width: 1px;
+                            border-color: Paleta.ramka;
+                            Image { width: 100%; height: 100%; source: root.sg-tlo; image-fit: cover; }
+                            Rectangle { background: @linear-gradient(90deg, #0e1116f2 0%, #0e1116cc 40%, #0e111600 78%); }
+                            VerticalLayout {
+                                padding: 30px;
+                                padding-top: 28px;
+                                spacing: 12px;
+                                alignment: start;
+                                Rectangle {
+                                    width: sgz.preferred-width + 26px;
+                                    height: 26px; border-radius: 13px;
+                                    background: Paleta.akcent; border-width: 1px; border-color: Paleta.akcent-ramka;
+                                    sgz := Text { text: @tr("GAME DETAILS"); color: Paleta.tekst; font-size: 12px; font-weight: 700; }
+                                }
+                                Text { text: root.sg-tytul; color: Paleta.tekst; font-size: 38px; font-weight: 700; overflow: elide; }
+                                HorizontalLayout { Text { max-width: 460px; height: 66px; text: root.sg-opis-krotki; color: Paleta.tekst-slaby; font-size: 15px; wrap: word-wrap; overflow: elide; } Rectangle { } }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    
+                                    if !root.gw.zainstalowana: Przycisk {
+                                        width: 154px; height: 42px; glowny: true; ma-ikone: true; ikona: Ikony.pobieranie;
+                                        tekst: @tr("Install"); rozmiar-tekstu: 17px;
+                                        klik => { root.dlg-otworz(root.wybrana, false); }
+                                    }
+                                    Przycisk {
+                                        width: 126px; height: 42px; ma-ikone: true; ikona: Ikony.graj; rozmiar-ikony: 14px;
+                                        glowny: root.gw.zainstalowana;
+                                        aktywny: root.gw.zainstalowana;
+                                        tekst: @tr("Play"); rozmiar-tekstu: 17px;
+                                        klik => { root.graj(root.wybrana); }
+                                    }
+Rectangle { horizontal-stretch: 1; }
+}
+                                HorizontalLayout {
+                                    spacing: 26px;
+                                    
+                                    padding-top: 4px;
+                                    for m in [
+                                        { i: Ikony.tag, t: root.gw.wersja },
+                                        { i: Ikony.dysk, t: root.gw.rozmiar },
+                                        { i: Ikony.tarcza, t: @tr("Owned on GOG") },
+                                        { i: Ikony.klodka, t: @tr("DRM-free") }
+                                    ]: HorizontalLayout {
+                                        spacing: 8px;
+                                        Ikona { y: (parent.height - self.height) / 2; source: m.i; width: 18px; height: 18px; }
+                                        Text { text: m.t == "" ? "—" : m.t; color: Paleta.tekst; font-size: 13px; vertical-alignment: center; }
+                                    }
+Rectangle { horizontal-stretch: 1; }
+}
                             }
                         }
-                        Rectangle { }
-                    }
-                }
-            }
-
-            // ---------- strona gry
-            if root.strona == 5: VerticalLayout {
-                spacing: 12px; vertical-stretch: 1;
-                Rectangle {
-                    height: 230px; border-radius: 14px; clip: true; background: Paleta.karta;
-                    Image { width: 100%; height: 100%; source: root.sg-tlo; image-fit: cover; }
-                    Rectangle { background: @linear-gradient(90deg, #0e1220ee 0%, #0e122088 55%, #0e122000 100%); }
-                    VerticalLayout {
-                        padding: 24px; spacing: 8px; alignment: end;
-                        Rectangle {
-                            width: 130px; height: 26px; border-radius: 13px; background: Paleta.akcent.with-alpha(0.35);
-                            Text { text: @tr("GAME DETAILS"); color: Paleta.akcent-jasny; font-size: 12px; font-weight: 700; }
-                        }
-                        Text { text: root.sg-tytul; color: Paleta.tekst; font-size: 34px; font-weight: 800; }
-                        Text { text: root.sg-info; color: Paleta.tekst-slaby; font-size: 13px; }
-                        HorizontalLayout { spacing: 10px; alignment: start;
-                            Przycisk { width: 140px; tekst: @tr("‹ Library"); klik => { root.strona = 0; } }
-                            if root.wybrana >= 0 && root.wybrana < root.gry.length && root.gry[root.wybrana].zainstalowana: Przycisk { width: 140px; tekst: @tr("▶  Play"); glowny: true; klik => { root.graj(root.wybrana); } }
-                        }
-                    }
-                }
-                HorizontalLayout { spacing: 8px; alignment: start;
-                    Chip { tekst: @tr("Overview"); wybrany: root.sg-zakladka == 0; klik => { root.sg-zakladka = 0; } }
-                    Chip { tekst: @tr("Screenshots ({})", root.sg-zrzuty.length); wybrany: root.sg-zakladka == 1; klik => { root.sg-zakladka = 1; } }
-                    Chip { tekst: "DLC (" + root.sg-dlc.length + ")"; wybrany: root.sg-zakladka == 2; klik => { root.sg-zakladka = 2; } }
-                    Chip { tekst: @tr("Changelog"); wybrany: root.sg-zakladka == 3; klik => { root.sg-zakladka = 3; } }
-                }
-                if root.sg-ladowanie: Text { text: @tr("Loading game page…"); color: Paleta.tekst-slaby; }
-                if root.sg-zakladka == 0: ScrollView {
-                    VerticalLayout { spacing: 12px; padding-right: 12px;
-                        Text { text: root.sg-tagi; color: Paleta.akcent-jasny; font-size: 13px; wrap: word-wrap; }
-                        Text { text: root.sg-opis; color: Paleta.tekst; font-size: 14px; wrap: word-wrap; }
-                        if root.sg-cechy != "": Text { text: @tr("Key features"); color: Paleta.tekst; font-size: 18px; font-weight: 700; }
-                        if root.sg-cechy != "": Text { text: root.sg-cechy; color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; }
-                    }
-                }
-                if root.sg-zakladka == 1: VerticalLayout { spacing: 10px;
-                    Rectangle {
-                        border-radius: 12px; clip: true; background: Paleta.karta;
-                        if root.sg-zrzuty.length > 0: Image { width: 100%; height: 100%; source: root.sg-zrzuty[root.sg-zrzut]; image-fit: contain; }
-                    }
-                    HorizontalLayout { spacing: 10px; alignment: center; height: 40px;
-                        Przycisk { width: 60px; tekst: "‹"; klik => { root.sg-zrzut = Math.max(0, root.sg-zrzut - 1); } }
-                        Text { text: (root.sg-zrzut + 1) + " / " + root.sg-zrzuty.length; color: Paleta.tekst-slaby; vertical-alignment: center; }
-                        Przycisk { width: 60px; tekst: "›"; klik => { root.sg-zrzut = Math.min(root.sg-zrzuty.length - 1, root.sg-zrzut + 1); } }
-                    }
-                }
-                if root.sg-zakladka == 2: ScrollView {
-                    VerticalLayout { spacing: 8px; padding-right: 12px; alignment: start;
-                        if root.sg-dlc.length == 0: Text { text: @tr("This game has no DLC."); color: Paleta.tekst-slaby; }
-                        for d in root.sg-dlc: Rectangle {
-                            height: 44px; border-radius: 10px; background: Paleta.karta; border-width: 1px; border-color: Paleta.ramka;
-                            HorizontalLayout { padding-left: 14px; padding-right: 14px;
-                                Text { text: d.tytul; color: Paleta.tekst; vertical-alignment: center; overflow: elide; }
-                                Text { text: d.posiadane ? @tr("✓ Owned") : @tr("Not owned"); color: d.posiadane ? Paleta.zielony : Paleta.tekst-slaby; vertical-alignment: center; horizontal-alignment: right; }
-                            }
-                        }
-                    }
-                }
-                if root.sg-zakladka == 3: ScrollView {
-                    VerticalLayout { padding-right: 12px;
-                        Text { text: root.sg-dziennik == "" ? @tr("No changelog.") : root.sg-dziennik; color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; }
-                    }
-                }
-            }
-
-            // ---------- pobieranie
-            if root.strona == 2: VerticalLayout {
-                spacing: 12px; alignment: start;
-                Text { text: @tr("Downloads and updates"); color: Paleta.tekst; font-size: 26px; font-weight: 800; }
-                Text { text: @tr("Manage game downloads, updates and file verification."); color: Paleta.tekst-slaby; }
-                HorizontalLayout {
-                    spacing: 10px; alignment: start; height: 38px;
-                    Text { text: root.zadania.length == 0 ? @tr("The queue is empty – install a game from your library.") : root.kolejka-opis; color: Paleta.tekst-slaby; vertical-alignment: center; }
-                    Rectangle { width: 20px; }
-                    Przycisk { width: 160px; tekst: @tr("⏸ Pause all"); klik => { root.wszystkie-pauza(true); } }
-                    Przycisk { width: 150px; tekst: @tr("▶ Resume all"); glowny: true; klik => { root.wszystkie-pauza(false); } }
-                    Przycisk { width: 160px; tekst: @tr("Clear finished"); klik => { root.wyczysc-ukonczone(); } }
-                    Text { text: @tr("Speed limit"); color: Paleta.tekst-slaby; vertical-alignment: center; }
-                    ComboBox {
-                        width: 150px;
-                        model: [@tr("no limit"), "1 MB/s", "2 MB/s", "5 MB/s", "10 MB/s", "25 MB/s", "50 MB/s"];
-                        current-index <=> root.limit-indeks;
-                        selected => { root.ustaw-limit(self.current-index); }
-                    }
-                }
-                for z[i] in root.zadania: Rectangle {
-                    height: 84px; border-radius: 10px; background: Paleta.karta; border-width: 1px; border-color: z.aktywne ? Paleta.akcent : Paleta.ramka;
-                    HorizontalLayout { padding: 12px; spacing: 12px;
-                        VerticalLayout { spacing: 6px; horizontal-stretch: 1;
-                            HorizontalLayout {
-                                Text { text: z.tytul; color: Paleta.tekst; font-weight: 700; overflow: elide; }
-                                Text {
-                                    text: z.stan + (z.zakonczone || z.oczekuje ? "" : "  " + Math.round(z.postep * 100) + "%");
-                                    color: z.blad ? Paleta.pomaranczowy : z.zakonczone ? Paleta.zielony : Paleta.akcent-jasny;
-                                    horizontal-alignment: right;
+                        HorizontalLayout {
+                            spacing: 14px;
+                            
+                            height: 40px;
+                            Chip { height: 38px; tekst: @tr("Overview"); wybrany: root.sg-zakladka == 0; klik => { root.sg-zakladka = 0; } }
+                            Chip { height: 38px; tekst: "DLC   " + root.sg-dlc.length; wybrany: root.sg-zakladka == 2; klik => { root.sg-zakladka = 2; } }
+                            Chip { height: 38px; tekst: @tr("Screenshots") + "   " + root.sg-zrzuty.length; wybrany: root.sg-zakladka == 1; klik => { root.sg-zakladka = 1; } }
+                            Chip { height: 38px; tekst: @tr("Changelog"); wybrany: root.sg-zakladka == 3; klik => { root.sg-zakladka = 3; } }
+Rectangle { horizontal-stretch: 1; }
+}
+                        if root.sg-ladowanie: Text { text: @tr("Loading game page…"); color: Paleta.tekst-slaby; }
+                        if root.sg-zakladka == 0: HorizontalLayout {
+                            spacing: 12px;
+                            height: 282px;
+                            Rectangle {
+                                horizontal-stretch: 3;
+                                border-radius: 12px; clip: true; background: Paleta.karta;
+                                border-width: 1px; border-color: Paleta.ramka;
+                                if root.sg-zrzuty.length > 0: Image { width: 100%; height: 100%; source: root.sg-zrzuty[min(root.sg-zrzut, root.sg-zrzuty.length - 1)]; image-fit: cover; }
+                                if root.sg-zrzuty.length > 1: Rectangle {
+                                    x: 10px; y: (parent.height - self.height) / 2; width: 42px; height: 42px; border-radius: 21px;
+                                    background: #0e1116aa; border-width: 1px; border-color: Paleta.ramka-jasna;
+                                    Ikona { source: Ikony.chevron-lewo; width: 20px; height: 20px; }
+                                    TouchArea { mouse-cursor: pointer; clicked => { root.sg-zrzut = Math.mod(root.sg-zrzut - 1 + root.sg-zrzuty.length, root.sg-zrzuty.length); } }
+                                }
+                                if root.sg-zrzuty.length > 1: Rectangle {
+                                    x: parent.width - 52px; y: (parent.height - self.height) / 2; width: 42px; height: 42px; border-radius: 21px;
+                                    background: #0e1116aa; border-width: 1px; border-color: Paleta.ramka-jasna;
+                                    Ikona { source: Ikony.chevron-prawo; width: 20px; height: 20px; }
+                                    TouchArea { mouse-cursor: pointer; clicked => { root.sg-zrzut = Math.mod(root.sg-zrzut + 1, root.sg-zrzuty.length); } }
                                 }
                             }
-                            ProgressIndicator { progress: z.postep; }
-                            Text { text: z.opis; color: Paleta.tekst-slaby; font-size: 12px; overflow: elide; }
-                        }
-                        if z.oczekuje: Przycisk { width: 44px; tekst: "▲"; klik => { root.zadanie-wyzej(i); } }
-                        if z.aktywne: Przycisk { width: 44px; tekst: z.wstrzymane ? "▶" : "⏸"; klik => { root.zadanie-pauza(i); } }
-                        Przycisk { width: 44px; tekst: "✕"; klik => { root.zadanie-anuluj(i); } }
-                    }
-                }
-            }
-
-            // ---------- znajomi
-            if root.strona == 3: HorizontalLayout {
-                spacing: 16px;
-                VerticalLayout {
-                    spacing: 10px; alignment: start;
-                    Text { text: @tr("Friends"); color: Paleta.tekst; font-size: 26px; font-weight: 800; }
-                    for z in root.znajomi: Rectangle {
-                        height: 56px; border-radius: 10px; background: Paleta.karta;
-                        HorizontalLayout { padding: 12px; spacing: 10px;
-                            VerticalLayout { alignment: center;
-                                Rectangle { width: 12px; height: 12px; border-radius: 6px; background: z.online ? Paleta.zielony : Paleta.tekst-slaby; }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 12px;
+                                for k in [1, 2]: Rectangle {
+                                    border-radius: 12px; clip: true; background: Paleta.karta;
+                                    border-width: 1px; border-color: Paleta.ramka;
+                                    if root.sg-zrzuty.length > 0: Image {
+                                        width: 100%; height: 100%; image-fit: cover;
+                                        source: root.sg-zrzuty[Math.mod(root.sg-zrzut + k, root.sg-zrzuty.length)];
+                                    }
+                                    TouchArea { mouse-cursor: pointer; clicked => { root.sg-zrzut = Math.mod(root.sg-zrzut + k, max(1, root.sg-zrzuty.length)); } }
+                                }
                             }
-                            Text { text: z.nazwa; color: Paleta.tekst; font-weight: 700; vertical-alignment: center; }
-                            Text { text: z.gra != "" ? @tr("playing {}", z.gra) : z.stan; color: Paleta.tekst-slaby; vertical-alignment: center; }
+                        }
+                        if root.sg-zakladka == 0: HorizontalLayout {
+                            spacing: 22px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 12px;
+                                alignment: start;
+                                Text { text: @tr("About the game"); color: Paleta.tekst; font-size: 21px; font-weight: 600; }
+                                Text { text: root.sg-opis; color: Paleta.tekst-slaby; font-size: 14px; wrap: word-wrap; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    
+                                    for t in root.sg-tagi-lista: Rectangle {
+                                        height: 28px;
+                                        width: tt.preferred-width + 24px;
+                                        border-radius: 14px;
+                                        background: Paleta.przycisk;
+                                        border-width: 1px;
+                                        border-color: Paleta.ramka-jasna;
+                                        tt := Text { text: t; color: Paleta.tekst; font-size: 12px; }
+                                    }
+Rectangle { horizontal-stretch: 1; }
+}
+                            }
+                            Rectangle { width: 1px; background: Paleta.ramka; }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 10px;
+                                alignment: start;
+                                Text { text: @tr("Key features"); color: Paleta.tekst; font-size: 21px; font-weight: 600; }
+                                if root.sg-cechy-lista.length == 0: Text { text: root.sg-cechy == "" ? "—" : root.sg-cechy; color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; }
+                                for c[i] in root.sg-cechy-lista: VerticalLayout {
+                                    spacing: 8px;
+                                    HorizontalLayout {
+                                        spacing: 16px;
+                                        Ikona {
+                                            y: 2px;
+                                            width: 34px; height: 34px; kolor: Paleta.akcent-jasny;
+                                            source: [Ikony.cechy-swiat, Ikony.cechy-historia, Ikony.cechy-ustawienia, Ikony.gwiazda][Math.mod(i, 4)];
+                                        }
+                                        VerticalLayout {
+                                            spacing: 2px;
+                                            Text { text: c.tytul; color: Paleta.tekst; font-size: 14px; font-weight: 600; wrap: word-wrap; }
+                                            if c.opis != "": Text { text: c.opis; color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; }
+                                        }
+                                    }
+                                    if i < root.sg-cechy-lista.length - 1: Kreska { }
+                                }
+                            }
+                        }
+                        if root.sg-zakladka == 1: VerticalLayout {
+                            spacing: 10px;
+                            Rectangle {
+                                height: 470px;
+                                border-radius: 12px; clip: true; background: Paleta.karta;
+                                if root.sg-zrzuty.length > 0: Image { width: 100%; height: 100%; source: root.sg-zrzuty[min(root.sg-zrzut, root.sg-zrzuty.length - 1)]; image-fit: contain; }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px; alignment: center; height: 40px;
+                                PrzyciskIkona { ikona: Ikony.chevron-lewo; klik => { root.sg-zrzut = Math.max(0, root.sg-zrzut - 1); } }
+                                Text { text: (root.sg-zrzut + 1) + " / " + root.sg-zrzuty.length; color: Paleta.tekst-slaby; vertical-alignment: center; }
+                                PrzyciskIkona { ikona: Ikony.chevron-prawo; klik => { root.sg-zrzut = Math.min(root.sg-zrzuty.length - 1, root.sg-zrzut + 1); } }
+                            }
+                        }
+                        if root.sg-zakladka == 2: VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            if root.sg-dlc.length == 0: Text { text: @tr("This game has no DLC."); color: Paleta.tekst-slaby; }
+                            for d in root.sg-dlc: Rectangle {
+                                height: 46px; border-radius: 10px; background: Paleta.karta; border-width: 1px; border-color: Paleta.ramka;
+                                HorizontalLayout {
+                                    padding-left: 16px; padding-right: 16px; spacing: 10px;
+                                    Text { text: d.tytul; color: Paleta.tekst; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    Ikona { y: (parent.height - self.height) / 2; width: 16px; height: 16px; source: d.posiadane ? Ikony.check-okrag : Ikony.okrag; kolor: d.posiadane ? Paleta.zielony : Paleta.tekst-slaby; }
+                                    Text { text: d.posiadane ? @tr("Owned") : @tr("Not owned"); color: d.posiadane ? Paleta.zielony : Paleta.tekst-slaby; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        if root.sg-zakladka == 3: Text {
+                            text: root.sg-dziennik == "" ? @tr("No changelog.") : root.sg-dziennik;
+                            color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap;
                         }
                     }
                 }
-                VerticalLayout {
-                    width: 460px; spacing: 8px; alignment: start;
-                    Text { text: @tr("Live notifications"); color: Paleta.tekst; font-size: 18px; font-weight: 700; }
-                    for e in root.zdarzenia: Text { text: "• " + e; color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
-                }
-            }
 
-            // ---------- ustawienia
-            if root.strona == 4: VerticalLayout {
-                spacing: 14px; alignment: start;
-                Text { text: @tr("Settings"); color: Paleta.tekst; font-size: 26px; font-weight: 800; }
-                Rectangle {
-                    background: Paleta.karta; border-radius: 12px; border-width: 1px; border-color: Paleta.ramka;
-                    HorizontalLayout { padding: 18px; spacing: 14px; alignment: start;
-                        Text { text: @tr("Interface language"); color: Paleta.tekst; font-size: 18px; font-weight: 700; vertical-alignment: center; }
-                        ComboBox {
-                            width: 180px;
-                            model: ["Polski", "English"];
-                            current-index <=> root.ust-jezyk-indeks;
-                            selected => { root.ustaw-jezyk(self.current-index); }
+                // ========================== sklep (bez makiety – na razie zapowiedź)
+                if root.strona == 6: VerticalLayout {
+                    horizontal-stretch: 1;
+                    max-width: 100000px;
+                    spacing: 12px;
+                    alignment: start;
+                    padding-top: 8px;
+                    Text { text: @tr("Store"); color: Paleta.tekst; font-size: 28px; font-weight: 700; }
+                    Text { text: @tr("The store is coming in one of the next versions. Game pages of owned games already show store details."); color: Paleta.tekst-slaby; wrap: word-wrap; }
+                }
+
+                // ========================== pobieranie
+                if root.strona == 2: HorizontalLayout {
+                    horizontal-stretch: 1;
+                    max-width: 100000px;
+                    spacing: 16px;
+                    Flickable {
+                        horizontal-stretch: 1;
+                        max-width: 100000px;
+                        content-height: pob.preferred-height;
+                        pob := VerticalLayout {
+                            width: parent.width - 4px;
+                            spacing: 14px;
+                            alignment: start;
+                            HorizontalLayout {
+                                spacing: 16px;
+                                padding-top: 6px;
+                                padding-left: 10px;
+                                Ikona { y: 6px; source: Ikony.pobieranie; width: 34px; height: 34px; }
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    Text { text: @tr("Downloads and updates"); color: Paleta.tekst; font-size: 30px; font-weight: 700; }
+                                    Text { text: @tr("Manage game downloads, updates and offline installers."); color: Paleta.tekst; font-size: 16px; }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                
+                                padding-left: 6px;
+                                Przycisk {
+                                    height: 40px; ma-ikone: true; ikona: Ikony.pobieranie; rozmiar-tekstu: 15px;
+                                    tekst: @tr("Queue ({})", root.zadania.length);
+                                    glowny: root.pobieranie-zakladka == 0;
+                                    klik => { root.pobieranie-zakladka = 0; }
+                                }
+                                Przycisk {
+                                    height: 40px; ma-ikone: true; ikona: Ikony.check; rozmiar-tekstu: 15px;
+                                    tekst: @tr("Finished ({})", root.ukonczone.length);
+                                    glowny: root.pobieranie-zakladka == 1;
+                                    klik => { root.pobieranie-zakladka = 1; }
+                                }
+                                Przycisk {
+                                    height: 40px; ma-ikone: true; ikona: Ikony.ustawienia; rozmiar-tekstu: 15px;
+                                    tekst: @tr("Settings");
+                                    klik => { root.strona = 4; root.ust-sekcja = 1; }
+                                }
+Rectangle { horizontal-stretch: 1; }
+}
+                            // kolejka
+                            if root.pobieranie-zakladka == 0: Karta {
+                                wypelnienie: 14px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    padding-left: 4px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text { text: @tr("Download queue"); color: Paleta.tekst; font-size: 21px; font-weight: 700; }
+                                        Text { text: root.zadania.length == 0 ? @tr("The queue is empty – install a game from your library.") : root.kolejka-opis; color: Paleta.tekst-slaby; font-size: 13px; overflow: elide; }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Przycisk { height: 36px; ma-ikone: true; ikona: Ikony.pauza; rozmiar-ikony: 13px; rozmiar-tekstu: 13px; tekst: @tr("Pause all"); klik => { root.wszystkie-pauza(true); } }
+                                            Przycisk { height: 36px; ma-ikone: true; ikona: Ikony.graj; rozmiar-ikony: 12px; rozmiar-tekstu: 13px; glowny: true; tekst: @tr("Resume all"); klik => { root.wszystkie-pauza(false); } }
+                                        }
+                                    }
+                                }
+                                for z[i] in root.zadania: Rectangle {
+                                    height: 78px;
+                                    border-radius: 10px;
+                                    background: Paleta.karta-jasna;
+                                    border-width: 1px;
+                                    border-color: z.aktywne ? Paleta.ramka-jasna : Paleta.ramka;
+                                    HorizontalLayout {
+                                        padding: 8px;
+                                        padding-right: 12px;
+                                        spacing: 14px;
+                                        Ikona { y: (parent.height - self.height) / 2; source: Ikony.uchwyt; width: 18px; height: 18px; kolor: Paleta.tekst-slaby; }
+                                        Rectangle {
+                                            width: 128px; border-radius: 6px; clip: true; background: Paleta.karta;
+                                            Image { width: 100%; height: 100%; source: z.okladka; image-fit: cover; }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            alignment: center;
+                                            spacing: 4px;
+                                            Text { text: z.tytul; color: Paleta.tekst; font-size: 17px; font-weight: 600; overflow: elide; }
+                                            Text { text: z.podtytul; color: Paleta.tekst-slaby; font-size: 13px; overflow: elide; }
+                                        }
+                                        VerticalLayout {
+                                            width: 310px;
+                                            alignment: center;
+                                            spacing: 6px;
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                Ikona {
+                                                    y: (parent.height - self.height) / 2; width: 16px; height: 16px;
+                                                    source: z.oczekuje ? Ikony.zegar : z.weryfikacja ? Ikony.weryfikacja : z.blad ? Ikony.info : Ikony.pobieranie;
+                                                    kolor: z.blad ? Paleta.pomaranczowy : z.oczekuje ? Paleta.tekst : Paleta.akcent-jasny;
+                                                }
+                                                Text {
+                                                    text: z.stan;
+                                                    color: z.blad ? Paleta.pomaranczowy : z.oczekuje ? Paleta.tekst : Paleta.akcent-jasny;
+                                                    font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1;
+                                                }
+                                                Text {
+                                                    text: z.oczekuje ? z.pozycja : Math.round(z.postep * 100) + "%";
+                                                    color: Paleta.tekst; font-size: 14px; vertical-alignment: center;
+                                                }
+                                            }
+                                            Postep { wartosc: z.postep; kolor: z.blad ? Paleta.pomaranczowy : Paleta.akcent-jasny; }
+                                            HorizontalLayout {
+                                                spacing: 16px;
+                                                if z.predkosc != "": HorizontalLayout {
+                                                    spacing: 5px;
+                                                    Ikona { y: (parent.height - self.height) / 2; source: Ikony.pobieranie; width: 13px; height: 13px; kolor: Paleta.tekst-slaby; }
+                                                    Text { text: z.predkosc; color: Paleta.tekst; font-size: 12px; }
+                                                }
+                                                if z.pozostalo != "": HorizontalLayout {
+                                                    spacing: 5px;
+                                                    Ikona { y: (parent.height - self.height) / 2; source: Ikony.zegar; width: 13px; height: 13px; kolor: Paleta.tekst-slaby; }
+                                                    Text { text: z.pozostalo; color: Paleta.tekst; font-size: 12px; }
+                                                }
+                                                if z.predkosc == "" && z.pozostalo == "": Text { text: z.opis; color: Paleta.tekst-slaby; font-size: 12px; overflow: elide; }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                if z.oczekuje: PrzyciskIkona { width: 34px; height: 34px; ikona: Ikony.gora; rozmiar-ikony: 16px; klik => { root.zadanie-wyzej(i); } }
+                                                if z.aktywne: PrzyciskIkona { width: 34px; height: 34px; ikona: z.wstrzymane ? Ikony.graj : Ikony.pauza; rozmiar-ikony: 14px; klik => { root.zadanie-pauza(i); } }
+                                                PrzyciskIkona { width: 34px; height: 34px; ikona: Ikony.x; rozmiar-ikony: 16px; klik => { root.zadanie-anuluj(i); } }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // ukończone
+                            Karta {
+                                wypelnienie: 14px;
+                                HorizontalLayout {
+                                    spacing: 14px;
+                                    padding-left: 4px;
+                                    Ikona { y: 6px; source: Ikony.check; width: 26px; height: 26px; }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text { text: @tr("Finished downloads"); color: Paleta.tekst; font-size: 21px; font-weight: 700; }
+                                        Text { text: root.ukonczone-opis; color: Paleta.tekst-slaby; font-size: 13px; }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Przycisk { height: 36px; ma-ikone: true; ikona: Ikony.kosz; rozmiar-tekstu: 13px; tekst: @tr("Clear list"); aktywny: root.ukonczone.length > 0; klik => { root.wyczysc-ukonczone(); } }
+                                    }
+                                }
+                                if root.ukonczone.length == 0: Text { text: @tr("Nothing finished in this session yet."); color: Paleta.tekst-slaby; font-size: 13px; }
+                                for z[i] in root.ukonczone: Rectangle {
+                                    height: 72px;
+                                    border-radius: 10px;
+                                    background: Paleta.karta-jasna;
+                                    border-width: 1px;
+                                    border-color: Paleta.ramka;
+                                    HorizontalLayout {
+                                        padding: 8px;
+                                        padding-right: 12px;
+                                        spacing: 14px;
+                                        Ikona { y: (parent.height - self.height) / 2; source: Ikony.uchwyt; width: 18px; height: 18px; kolor: Paleta.tekst-slaby; }
+                                        Rectangle {
+                                            width: 128px; border-radius: 6px; clip: true; background: Paleta.karta;
+                                            Image { width: 100%; height: 100%; source: z.okladka; image-fit: cover; }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            alignment: center;
+                                            spacing: 4px;
+                                            Text { text: z.tytul; color: Paleta.tekst; font-size: 17px; font-weight: 600; overflow: elide; }
+                                            Text { text: z.podtytul; color: Paleta.tekst-slaby; font-size: 13px; overflow: elide; }
+                                        }
+                                        VerticalLayout {
+                                            width: 170px;
+                                            alignment: center;
+                                            spacing: 4px;
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                Ikona {
+                                                    y: (parent.height - self.height) / 2; width: 17px; height: 17px;
+                                                    source: z.blad ? Ikony.info : Ikony.check-okrag;
+                                                    kolor: z.blad ? Paleta.pomaranczowy : z.gotowe ? Paleta.zielony : Paleta.tekst-slaby;
+                                                }
+                                                Text { text: z.stan; color: z.blad ? Paleta.pomaranczowy : z.gotowe ? Paleta.zielony : Paleta.tekst-slaby; font-size: 15px; font-weight: 600; }
+                                            }
+                                            Text { text: z.kiedy; color: Paleta.tekst; font-size: 13px; }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                Przycisk { height: 36px; ma-ikone: true; ikona: Ikony.folder; rozmiar-tekstu: 13px; tekst: @tr("Open folder"); klik => { root.otworz-folder-ukonczonego(i); } }
+                                                Przycisk { height: 36px; ma-ikone: true; ikona: Ikony.graj; rozmiar-ikony: 12px; rozmiar-tekstu: 13px; tekst: @tr("Play"); aktywny: z.gotowe; klik => { root.graj-ukonczone(i); } }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // prawa kolumna pobierania
+                    VerticalLayout {
+                        width: 350px;
+                        spacing: 14px;
+                        alignment: start;
+                        Karta {
+                            wypelnienie: 14px;
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Ikona { y: 4px; source: Ikony.pobieranie; width: 28px; height: 28px; }
+                                VerticalLayout {
+                                    Text { text: @tr("Total download speed"); color: Paleta.tekst; font-size: 15px; font-weight: 600; }
+                                    Text { text: root.predkosc-teraz; color: Paleta.tekst; font-size: 26px; font-weight: 700; }
+                                }
+                            }
+                            Rectangle {
+                                height: 46px;
+                                Path {
+                                    width: 100%; height: 100%;
+                                    viewbox-width: 280; viewbox-height: 40;
+                                    commands: root.predkosc-wypelnienie;
+                                    fill: @linear-gradient(180deg, #7d97f566 0%, #7d97f505 100%);
+                                    stroke-width: 0;
+                                }
+                                Path {
+                                    width: 100%; height: 100%;
+                                    viewbox-width: 280; viewbox-height: 40;
+                                    commands: root.predkosc-wykres;
+                                    stroke: Paleta.akcent-jasny;
+                                    stroke-width: 2px;
+                                }
+                            }
+                        }
+                        Karta {
+                            wypelnienie: 14px;
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Ikona { y: (parent.height - self.height) / 2; source: Ikony.dysk; width: 26px; height: 26px; }
+                                Text { text: @tr("Storage"); color: Paleta.tekst; font-size: 17px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: root.dysk-wolne; color: Paleta.tekst; font-size: 15px; vertical-alignment: center; }
+                            }
+                            Postep { wartosc: root.dysk-zajete; height: 10px; }
+                            Text { text: root.dysk-opis; color: Paleta.tekst-slaby; font-size: 13px; }
+                            Przycisk { tekst: @tr("Open games folder"); klik => { root.otworz-katalog(root.ust-katalog); } }
+                        }
+                        Karta {
+                            wypelnienie: 14px;
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Ikona { y: 2px; source: Ikony.odswiez; width: 24px; height: 24px; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: @tr("Automatic game updates"); color: Paleta.tekst; font-size: 15px; font-weight: 600; wrap: word-wrap; }
+                                    Text { text: @tr("Queue updates for installed games in the background."); color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
+                                }
+                                VerticalLayout { alignment: start; Przelacznik { wlaczony <=> root.ust-auto-aktualizacje; przelaczono => { root.zapisz-ustawienia(); } } }
+                            }
+                            Kreska { }
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Ikona { y: 2px; source: Ikony.pobieranie; width: 24px; height: 24px; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: @tr("Offline installers"); color: Paleta.tekst; font-size: 15px; font-weight: 600; }
+                                    Text { text: @tr("Official GOG installers are saved to:"); color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
+                                }
+                            }
+                            Rectangle {
+                                height: 34px; border-radius: 7px; background: Paleta.panel; border-width: 1px; border-color: Paleta.ramka-jasna;
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 8px; spacing: 8px;
+                                    Ikona { y: (parent.height - self.height) / 2; source: Ikony.folder; width: 15px; height: 15px; }
+                                    Text { text: root.ust-katalog-instalatorow; color: Paleta.tekst; font-size: 12px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    Ikona { y: (parent.height - self.height) / 2; source: Ikony.link; width: 15px; height: 15px; }
+                                }
+                                TouchArea { mouse-cursor: pointer; clicked => { root.otworz-katalog(root.ust-katalog-instalatorow); } }
+                            }
+                            Kreska { }
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Ikona { y: 2px; source: Ikony.kalendarz; width: 24px; height: 24px; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: @tr("Bandwidth schedule"); color: Paleta.tekst; font-size: 15px; font-weight: 600; }
+                                    Text { text: @tr("Limit download speed during chosen hours."); color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
+                                }
+                                VerticalLayout { alignment: start; Przelacznik { wlaczony <=> root.ust-harmonogram; przelaczono => { root.zapisz-ustawienia(); } } }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                padding-left: 38px;
+                                Text { width: 80px; text: @tr("Limit to"); color: Paleta.tekst; vertical-alignment: center; }
+                                Lista {
+                                    horizontal-stretch: 1;
+                                    model: [@tr("no limit"), "1 MB/s", "2 MB/s", "5 MB/s", "10 MB/s", "25 MB/s", "50 MB/s"];
+                                    current-index <=> root.limit-indeks;
+                                    selected => { root.ustaw-limit(self.current-index); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                padding-left: 38px;
+                                Text { width: 84px; text: @tr("Between"); color: Paleta.tekst; vertical-alignment: center; }
+                                SpinBox { width: 80px; minimum: 0; maximum: 23; enabled: root.ust-harmonogram; value <=> root.ust-limit-od; edited => { root.zapisz-ustawienia(); } }
+                                Text { text: "–"; color: Paleta.tekst-slaby; vertical-alignment: center; }
+                                SpinBox { width: 80px; minimum: 0; maximum: 23; enabled: root.ust-harmonogram; value <=> root.ust-limit-do; edited => { root.zapisz-ustawienia(); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                padding-top: 4px;
+                                Ikona { y: 2px; source: Ikony.info; width: 18px; height: 18px; kolor: Paleta.tekst-slaby; }
+                                Text { text: @tr("Applies to downloads and updates. Verification and installation are not limited."); color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; horizontal-stretch: 1; }
+                            }
                         }
                     }
                 }
-                Rectangle {
-                    background: Paleta.karta; border-radius: 12px; border-width: 1px; border-color: Paleta.ramka;
-                    VerticalLayout { padding: 18px; spacing: 12px;
-                        Text { text: @tr("Privacy"); color: Paleta.tekst; font-size: 18px; font-weight: 700; }
-                        Switch { text: @tr("Report play time to GOG (like GOG Galaxy)"); checked <=> root.ust-czas-gry; toggled => { root.zapisz-ustawienia(); } }
-                        Switch { text: @tr("Sync cloud saves before and after playing"); checked <=> root.ust-chmura; toggled => { root.zapisz-ustawienia(); } }
-                        Switch { text: @tr("SDK service for games (achievements, stats)"); checked <=> root.ust-sdk; toggled => { root.zapisz-ustawienia(); } }
-                        Switch { text: @tr("Show friends what you're playing (presence)"); checked <=> root.ust-obecnosc; toggled => { root.zapisz-ustawienia(); } }
-                        Text { text: @tr("OpenGalaxy sends no telemetry – there is no switch for it here."); color: Paleta.tekst-slaby; font-size: 12px; }
-                    }
-                }
-                Rectangle {
-                    background: Paleta.karta; border-radius: 12px; border-width: 1px; border-color: Paleta.ramka;
-                    VerticalLayout { padding: 18px; spacing: 10px;
-                        Text { text: @tr("Game installation"); color: Paleta.tekst; font-size: 18px; font-weight: 700; }
-                        Pole { nazwa: @tr("Default folder"); wartosc: root.ust-katalog; }
-                        Switch { text: @tr("Close the window to the system tray (downloads keep going)"); checked <=> root.ust-zasobnik; toggled => { root.zapisz-ustawienia(); } }
-                        Pole { nazwa: @tr("Detected Wine/Proton runners"); wartosc: root.runnery.length; }
-                    }
-                }
-                Rectangle {
-                    background: Paleta.karta; border-radius: 12px; border-width: 1px; border-color: Paleta.ramka;
-                    VerticalLayout { padding: 18px; spacing: 10px;
-                        Text { text: @tr("Downloads"); color: Paleta.tekst; font-size: 18px; font-weight: 700; }
-                        Switch { text: @tr("Update installed games automatically"); checked <=> root.ust-auto-aktualizacje; toggled => { root.zapisz-ustawienia(); } }
-                        HorizontalLayout { spacing: 10px; alignment: start; height: 34px;
-                            Switch { text: @tr("Speed limit only between"); checked <=> root.ust-harmonogram; toggled => { root.zapisz-ustawienia(); } }
-                            Text { text: @tr("from"); color: Paleta.tekst-slaby; vertical-alignment: center; }
-                            SpinBox { width: 90px; minimum: 0; maximum: 23; enabled: root.ust-harmonogram; value <=> root.ust-limit-od; edited => { root.zapisz-ustawienia(); } }
-                            Text { text: @tr(":00  to"); color: Paleta.tekst-slaby; vertical-alignment: center; }
-                            SpinBox { width: 90px; minimum: 0; maximum: 23; enabled: root.ust-harmonogram; value <=> root.ust-limit-do; edited => { root.zapisz-ustawienia(); } }
-                            Text { text: ":00"; color: Paleta.tekst-slaby; vertical-alignment: center; }
-                        }
-                        Text { text: @tr("Set the limit itself on the Downloads page. Outside these hours downloads run unlimited."); color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
-                    }
-                }
-                Rectangle {
-                    background: Paleta.karta; border-radius: 12px; border-width: 1px; border-color: Paleta.ramka;
-                    VerticalLayout { padding: 18px; spacing: 10px;
-                        Text { text: @tr("About"); color: Paleta.tekst; font-size: 18px; font-weight: 700; }
-                        Pole { nazwa: @tr("OpenGalaxy version"); wartosc: root.wersja; }
-                        Pole { nazwa: @tr("Updates"); wartosc: @tr("GitHub releases (homoklikus/OpenGalaxy)"); }
-                        HorizontalLayout { spacing: 12px; alignment: start;
-                            Przycisk { width: 220px; tekst: @tr("Check for updates"); klik => { root.sprawdz-wersje(); } }
-                            Text { text: root.stan-wersji; color: Paleta.tekst-slaby; vertical-alignment: center; }
+
+                // ========================== znajomi
+                if root.strona == 3: HorizontalLayout {
+                    horizontal-stretch: 1;
+                    max-width: 100000px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 10px;
+                        alignment: start;
+                        padding-top: 6px;
+                        Text { text: @tr("Friends"); color: Paleta.tekst; font-size: 30px; font-weight: 700; }
+                        if root.znajomi.length == 0: Text { text: @tr("No friends yet."); color: Paleta.tekst-slaby; }
+                        for z in root.znajomi: Rectangle {
+                            height: 58px; border-radius: 10px; background: Paleta.karta; border-width: 1px; border-color: Paleta.ramka;
+                            HorizontalLayout {
+                                padding: 12px; spacing: 12px;
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 34px; height: 34px; border-radius: 17px; background: Paleta.akcent-tlo;
+                                    Ikona { source: Ikony.uzytkownik; width: 20px; height: 20px; }
+                                    Rectangle {
+                                        x: parent.width - 11px; y: parent.height - 11px; width: 12px; height: 12px; border-radius: 6px;
+                                        background: z.online ? Paleta.zielony : Paleta.tekst-ciemny; border-width: 2px; border-color: Paleta.karta;
+                                    }
+                                }
+                                Text { text: z.nazwa; color: Paleta.tekst; font-weight: 600; vertical-alignment: center; }
+                                Text { text: z.gra != "" ? @tr("playing {}", z.gra) : z.stan; color: z.gra != "" ? Paleta.zielony : Paleta.tekst-slaby; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            }
                         }
                     }
+                    Karta {
+                        width: 420px;
+                        tytul: @tr("Live notifications");
+                        ma-ikone: true;
+                        ikona: Ikony.dzwonek;
+                        if root.zdarzenia.length == 0: Text { text: @tr("No notifications."); color: Paleta.tekst-slaby; font-size: 13px; }
+                        for e in root.zdarzenia: Text { text: "• " + e; color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; }
+                        Rectangle { vertical-stretch: 1; }
+                    }
                 }
-                HorizontalLayout { alignment: start; Przycisk { width: 160px; tekst: @tr("Sign out"); klik => { root.wyloguj(); } } }
+
+                // ========================== ustawienia
+                if root.strona == 4: VerticalLayout {
+                    horizontal-stretch: 1;
+                    max-width: 100000px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        padding-top: 8px;
+                        padding-left: 6px;
+                        spacing: 2px;
+                        Text { text: @tr("Settings"); color: Paleta.tekst; font-size: 32px; font-weight: 700; }
+                        Text { text: @tr("Adjust OpenGalaxy to the way you work and play."); color: Paleta.tekst; font-size: 16px; }
+                    }
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 16px;
+                        // podmenu
+                        Rectangle {
+                            width: 220px;
+                            border-radius: 12px;
+                            background: Paleta.karta;
+                            border-width: 1px;
+                            border-color: Paleta.ramka;
+                            VerticalLayout {
+                                padding: 8px;
+                                spacing: 2px;
+                                alignment: start;
+                                for s[i] in [
+                                    { i: Ikony.ustawienia, t: @tr("General") },
+                                    { i: Ikony.pobieranie, t: @tr("Downloads") },
+                                    { i: Ikony.chmura, t: @tr("Cloud saves") },
+                                    { i: Ikony.zainstalowane, t: @tr("Game installation") },
+                                    { i: Ikony.odswiez, t: @tr("Updates") },
+                                    { i: Ikony.monitor, t: @tr("Interface") },
+                                    { i: Ikony.uzytkownik, t: @tr("Account") },
+                                    { i: Ikony.tarcza, t: @tr("Privacy") },
+                                    { i: Ikony.info, t: @tr("About") }
+                                ]: Rectangle {
+                                    height: 42px;
+                                    border-radius: 9px;
+                                    background: root.ust-sekcja == i ? Paleta.akcent-tlo : (ts2.has-hover ? Paleta.przycisk : transparent);
+                                    border-width: root.ust-sekcja == i ? 1px : 0;
+                                    border-color: Paleta.akcent-ramka;
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        spacing: 14px;
+                                        Ikona { y: (parent.height - self.height) / 2; source: s.i; width: 20px; height: 20px; }
+                                        Text { text: s.t; color: Paleta.tekst; font-size: 15px; vertical-alignment: center; }
+                                    }
+                                    ts2 := TouchArea { mouse-cursor: pointer; clicked => { root.ust-sekcja = i; } }
+                                }
+                            }
+                        }
+                        // sekcja
+                        Flickable {
+                            horizontal-stretch: 1;
+                            max-width: 100000px;
+                            content-height: sek.preferred-height;
+                            sek := VerticalLayout {
+                                width: parent.width - 4px;
+                                spacing: 12px;
+                                alignment: start;
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    padding-left: 4px;
+                                    Text {
+                                        text: [@tr("General"), @tr("Downloads"), @tr("Cloud saves"), @tr("Game installation"), @tr("Updates"), @tr("Interface"), @tr("Account"), @tr("Privacy"), @tr("About")][root.ust-sekcja];
+                                        color: Paleta.tekst; font-size: 26px; font-weight: 700;
+                                    }
+                                    Text {
+                                        text: [
+                                            @tr("Basic application, startup and system preferences."),
+                                            @tr("Download speed, schedule and automatic updates."),
+                                            @tr("Synchronisation of saves with GOG Galaxy."),
+                                            @tr("Where games go and how Windows games are run."),
+                                            @tr("Game updates and updates of OpenGalaxy itself."),
+                                            @tr("Language and what you see after start."),
+                                            @tr("Your GOG account in OpenGalaxy."),
+                                            @tr("What OpenGalaxy shares with GOG – and what it never sends."),
+                                            @tr("Version and project information.")
+                                        ][root.ust-sekcja];
+                                        color: Paleta.tekst-slaby; font-size: 14px;
+                                    }
+                                }
+                                if root.ust-sekcja == 0 || root.ust-sekcja == 5: Karta {
+                                    tytul: @tr("Language"); ma-ikone: true; ikona: Ikony.monitor;
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Text { width: 160px; text: @tr("Interface language"); color: Paleta.tekst; vertical-alignment: center; }
+                                        Lista {
+                                            horizontal-stretch: 1;
+                                            model: ["Polski (Polska)", "English"];
+                                            current-index <=> root.ust-jezyk-indeks;
+                                            selected => { root.ustaw-jezyk(self.current-index); }
+                                        }
+                                    }
+                                }
+                                if root.ust-sekcja == 0: Karta {
+                                    tytul: @tr("Notifications"); ma-ikone: true; ikona: Ikony.dzwonek;
+                                    WierszPrzelacznika { tytul: @tr("Show download notifications"); opis: @tr("Progress, completion and errors"); wlaczony <=> root.ust-pow-pobieranie; przelaczono => { root.zapisz-ustawienia(); } }
+                                    Kreska { }
+                                    WierszPrzelacznika { tytul: @tr("Show update notifications"); opis: @tr("When game updates are available"); wlaczony <=> root.ust-pow-aktualizacje; przelaczono => { root.zapisz-ustawienia(); } }
+                                    Kreska { }
+                                    WierszPrzelacznika { tytul: @tr("Show cloud save notifications"); opis: @tr("Conflicts, synchronisation and restoring saves"); wlaczony <=> root.ust-pow-chmura; przelaczono => { root.zapisz-ustawienia(); } }
+                                }
+                                if root.ust-sekcja == 0 || root.ust-sekcja == 5: Karta {
+                                    tytul: @tr("Startup behaviour"); ma-ikone: true; ikona: Ikony.zasilanie;
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Text { horizontal-stretch: 1; text: @tr("When the system starts"); color: Paleta.tekst; vertical-alignment: center; }
+                                        Lista {
+                                            width: 280px;
+                                            model: [@tr("Do nothing"), @tr("Start in the system tray")];
+                                            current-index <=> root.ust-autostart;
+                                            selected => { root.zapisz-ustawienia(); }
+                                        }
+                                    }
+                                    Kreska { }
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Text { horizontal-stretch: 1; text: @tr("When the application starts"); color: Paleta.tekst; vertical-alignment: center; }
+                                        Lista {
+                                            width: 280px;
+                                            model: [@tr("Open library"), @tr("Open downloads"), @tr("Open installed games")];
+                                            current-index <=> root.ust-start-strona;
+                                            selected => { root.zapisz-ustawienia(); }
+                                        }
+                                    }
+                                    Kreska { }
+                                    WierszPrzelacznika { tytul: @tr("Keep running in the background"); opis: @tr("Closing the window hides it in the system tray so downloads and sync can finish"); wlaczony <=> root.ust-zasobnik; przelaczono => { root.zapisz-ustawienia(); } }
+                                }
+                                if root.ust-sekcja == 0: Karta {
+                                    tytul: @tr("Quick preferences"); ma-ikone: true; ikona: Ikony.suwaki;
+                                    WierszPrzelacznika { tytul: @tr("Update installed games automatically"); opis: @tr("Updates are queued in the background"); wlaczony <=> root.ust-auto-aktualizacje; przelaczono => { root.zapisz-ustawienia(); } }
+                                    Kreska { }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        Ikona { y: 2px; source: Ikony.tarcza; width: 18px; height: 18px; kolor: Paleta.zielony; }
+                                        Text { text: @tr("OpenGalaxy sends no usage statistics or telemetry – there is nothing to switch off."); color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
+                                    }
+                                }
+                                if root.ust-sekcja == 1: Karta {
+                                    tytul: @tr("Download speed"); ma-ikone: true; ikona: Ikony.pobieranie;
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Text { horizontal-stretch: 1; text: @tr("Speed limit"); color: Paleta.tekst; vertical-alignment: center; }
+                                        Lista {
+                                            width: 220px;
+                                            model: [@tr("no limit"), "1 MB/s", "2 MB/s", "5 MB/s", "10 MB/s", "25 MB/s", "50 MB/s"];
+                                            current-index <=> root.limit-indeks;
+                                            selected => { root.ustaw-limit(self.current-index); }
+                                        }
+                                    }
+                                    Kreska { }
+                                    WierszPrzelacznika { tytul: @tr("Bandwidth schedule"); opis: @tr("Apply the limit only during chosen hours; outside them downloads run unlimited."); wlaczony <=> root.ust-harmonogram; przelaczono => { root.zapisz-ustawienia(); } }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Text { horizontal-stretch: 1; text: @tr("Between"); color: Paleta.tekst; vertical-alignment: center; }
+                                        SpinBox { width: 90px; minimum: 0; maximum: 23; enabled: root.ust-harmonogram; value <=> root.ust-limit-od; edited => { root.zapisz-ustawienia(); } }
+                                        Text { text: ":00 –"; color: Paleta.tekst-slaby; vertical-alignment: center; }
+                                        SpinBox { width: 90px; minimum: 0; maximum: 23; enabled: root.ust-harmonogram; value <=> root.ust-limit-do; edited => { root.zapisz-ustawienia(); } }
+                                        Text { text: ":00"; color: Paleta.tekst-slaby; vertical-alignment: center; }
+                                    }
+                                }
+                                if root.ust-sekcja == 1 || root.ust-sekcja == 4: Karta {
+                                    tytul: @tr("Game updates"); ma-ikone: true; ikona: Ikony.odswiez;
+                                    WierszPrzelacznika { tytul: @tr("Update installed games automatically"); opis: @tr("Updates are queued in the background"); wlaczony <=> root.ust-auto-aktualizacje; przelaczono => { root.zapisz-ustawienia(); } }
+                                    Kreska { }
+                                    WierszPrzelacznika { tytul: @tr("Show update notifications"); opis: @tr("When game updates are available"); wlaczony <=> root.ust-pow-aktualizacje; przelaczono => { root.zapisz-ustawienia(); } }
+                                }
+                                if root.ust-sekcja == 2: Karta {
+                                    tytul: @tr("Cloud saves"); ma-ikone: true; ikona: Ikony.chmura;
+                                    WierszPrzelacznika { tytul: @tr("Sync cloud saves before and after playing"); opis: @tr("Compatible with GOG Galaxy – the same saves on every device"); wlaczony <=> root.ust-chmura; przelaczono => { root.zapisz-ustawienia(); } }
+                                    Kreska { }
+                                    WierszPrzelacznika { tytul: @tr("Show cloud save notifications"); opis: @tr("Conflicts, synchronisation and restoring saves"); wlaczony <=> root.ust-pow-chmura; przelaczono => { root.zapisz-ustawienia(); } }
+                                }
+                                if root.ust-sekcja == 3: Karta {
+                                    tytul: @tr("Game installation"); ma-ikone: true; ikona: Ikony.zainstalowane;
+                                    Pole { nazwa: @tr("Default folder"); wartosc: root.ust-katalog; szerokosc-nazwy: 220px; }
+                                    Pole { nazwa: @tr("Offline installers"); wartosc: root.ust-katalog-instalatorow; szerokosc-nazwy: 220px; }
+                                    Pole { nazwa: @tr("Detected Wine/Proton runners"); wartosc: root.runnery.length - 1; szerokosc-nazwy: 220px; }
+                                    Kreska { }
+                                    WierszPrzelacznika { tytul: @tr("SDK service for games"); opis: @tr("Achievements and statistics in games that use GOG Galaxy"); wlaczony <=> root.ust-sdk; przelaczono => { root.zapisz-ustawienia(); } }
+                                }
+                                if root.ust-sekcja == 4 || root.ust-sekcja == 8: Karta {
+                                    tytul: @tr("About OpenGalaxy"); ma-ikone: true; ikona: Ikony.info;
+                                    Pole { nazwa: @tr("OpenGalaxy version"); wartosc: root.wersja; szerokosc-nazwy: 200px; }
+                                    Pole { nazwa: @tr("Updates"); wartosc: @tr("GitHub releases (homoklikus/OpenGalaxy)"); szerokosc-nazwy: 200px; }
+                                    Pole { nazwa: @tr("Licence"); wartosc: "GPL-3.0-or-later"; szerokosc-nazwy: 200px; }
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Przycisk { ma-ikone: true; ikona: Ikony.odswiez; tekst: @tr("Check for updates"); klik => { root.sprawdz-wersje(); } }
+                                        Text { text: root.stan-wersji; color: Paleta.tekst-slaby; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+                                    }
+                                }
+                                if root.ust-sekcja == 6: Karta {
+                                    tytul: @tr("GOG account"); ma-ikone: true; ikona: Ikony.uzytkownik;
+                                    Pole { nazwa: @tr("User"); wartosc: root.uzytkownik; szerokosc-nazwy: 200px; }
+                                    Pole { nazwa: @tr("Linked account"); wartosc: root.konto-email == "" ? "—" : root.konto-email; szerokosc-nazwy: 200px; }
+                                    Pole { nazwa: @tr("Library"); wartosc: @tr("{} games", root.konto-gier); szerokosc-nazwy: 200px; }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        
+                                        Przycisk { ma-ikone: true; ikona: Ikony.link; tekst: @tr("Manage account"); klik => { root.zarzadzaj-kontem(); } }
+                                        Przycisk { ma-ikone: true; ikona: Ikony.wyloguj; tekst: @tr("Sign out"); klik => { root.wyloguj(); } }
+Rectangle { horizontal-stretch: 1; }
+}
+                                }
+                                if root.ust-sekcja == 7: Karta {
+                                    tytul: @tr("Privacy"); ma-ikone: true; ikona: Ikony.tarcza;
+                                    WierszPrzelacznika { tytul: @tr("Report play time to GOG"); opis: @tr("Like GOG Galaxy – play time appears on your GOG profile"); wlaczony <=> root.ust-czas-gry; przelaczono => { root.zapisz-ustawienia(); } }
+                                    Kreska { }
+                                    WierszPrzelacznika { tytul: @tr("Show friends what you're playing"); opis: @tr("Presence status; off by default"); wlaczony <=> root.ust-obecnosc; przelaczono => { root.zapisz-ustawienia(); } }
+                                    Kreska { }
+                                    WierszPrzelacznika { tytul: @tr("SDK service for games"); opis: @tr("Achievements and statistics in games that use GOG Galaxy"); wlaczony <=> root.ust-sdk; przelaczono => { root.zapisz-ustawienia(); } }
+                                    Kreska { }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        Ikona { y: 2px; source: Ikony.tarcza; width: 18px; height: 18px; kolor: Paleta.zielony; }
+                                        Text { text: @tr("OpenGalaxy sends no usage statistics or telemetry – there is nothing to switch off."); color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
+                                    }
+                                }
+                            }
+                        }
+                        // prawa kolumna ustawień
+                        VerticalLayout {
+                            width: 440px;
+                            spacing: 14px;
+                            alignment: start;
+                            Karta {
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    Rectangle {
+                                        width: 76px; height: 76px; border-radius: 38px; clip: true; background: Paleta.akcent-tlo;
+                                        if root.ma-awatar: Image { width: 100%; height: 100%; source: root.awatar; image-fit: cover; }
+                                        if !root.ma-awatar: Ikona { source: Ikony.uzytkownik; width: 40px; height: 40px; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text { text: @tr("GOG account"); color: Paleta.tekst; font-size: 18px; font-weight: 700; }
+                                        Text { text: root.uzytkownik; color: Paleta.tekst-slaby; font-size: 16px; overflow: elide; }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            Rectangle { y: (parent.height - self.height) / 2; width: 10px; height: 10px; border-radius: 5px; background: root.uzytkownik == "offline" ? Paleta.tekst-ciemny : Paleta.zielony; }
+                                            Text { text: root.uzytkownik == "offline" ? @tr("Offline mode") : @tr("Connected to GOG"); color: root.uzytkownik == "offline" ? Paleta.tekst-slaby : Paleta.zielony; font-size: 14px; }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: start;
+                                        Przycisk { height: 34px; rozmiar-tekstu: 13px; tekst: @tr("Manage account") + " ↗"; klik => { root.zarzadzaj-kontem(); } }
+                                    }
+                                }
+                                Kreska { }
+                                for w in [
+                                    { t: @tr("Linked account"), v: root.konto-email == "" ? "—" : root.konto-email, ok: root.konto-email != "" },
+                                    { t: @tr("Library synchronised"), v: @tr("{} games", root.konto-gier), ok: root.konto-gier > 0 },
+                                    { t: @tr("Cloud saves"), v: root.ust-chmura ? @tr("On") : @tr("Off"), ok: root.ust-chmura }
+                                ]: HorizontalLayout {
+                                    spacing: 12px;
+                                    Ikona { y: (parent.height - self.height) / 2; source: w.ok ? Ikony.check-okrag : Ikony.okrag; width: 20px; height: 20px; kolor: w.ok ? Paleta.zielony : Paleta.tekst-ciemny; }
+                                    Text { text: w.t; color: Paleta.tekst; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Text { text: w.v; color: Paleta.tekst; font-size: 14px; vertical-alignment: center; overflow: elide; }
+                                }
+                            }
+                            Karta {
+                                tytul: @tr("Paths and storage"); ma-ikone: true; ikona: Ikony.zainstalowane;
+                                for k in [
+                                    { t: @tr("Default installation folder"), v: root.ust-katalog },
+                                    { t: @tr("Game offline installers"), v: root.ust-katalog-instalatorow }
+                                ]: VerticalLayout {
+                                    spacing: 4px;
+                                    Text { text: k.t; color: Paleta.tekst; font-size: 14px; }
+                                    Rectangle {
+                                        height: 32px; border-radius: 7px; background: Paleta.panel; border-width: 1px; border-color: Paleta.ramka-jasna;
+                                        HorizontalLayout {
+                                            padding-left: 10px; padding-right: 8px; spacing: 10px;
+                                            Ikona { y: (parent.height - self.height) / 2; source: Ikony.folder; width: 16px; height: 16px; }
+                                            Text { text: k.v; color: Paleta.tekst; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                            Ikona { y: (parent.height - self.height) / 2; source: Ikony.link; width: 16px; height: 16px; }
+                                        }
+                                        TouchArea { mouse-cursor: pointer; clicked => { root.otworz-katalog(k.v); } }
+                                    }
+                                }
+                                Text { text: root.dysk-opis; color: Paleta.tekst; font-size: 14px; }
+                                Postep { wartosc: root.dysk-zajete; height: 10px; }
+                            }
+                            Karta {
+                                tytul: @tr("About the application"); ma-ikone: true; ikona: Ikony.info;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Text { text: @tr("OpenGalaxy version"); color: Paleta.tekst; font-size: 14px; horizontal-stretch: 1; vertical-alignment: center; }
+                                    Text { text: root.wersja; color: Paleta.tekst; font-size: 14px; vertical-alignment: center; }
+                                    Odznaka { tekst: "GitHub"; ikona: Ikony.link; tlo: Paleta.akcent; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Ikona { y: 2px; source: root.wersja-aktualna ? Ikony.check-okrag : Ikony.info; width: 22px; height: 22px; kolor: root.wersja-aktualna ? Paleta.zielony : Paleta.tekst-slaby; }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text { text: root.wersja-aktualna ? @tr("The application is up to date") : @tr("Check for a newer version"); color: root.wersja-aktualna ? Paleta.zielony : Paleta.tekst; font-size: 14px; }
+                                        Text { text: root.stan-wersji; color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    alignment: end;
+                                    Przycisk { height: 36px; rozmiar-tekstu: 13px; ma-ikone: true; ikona: Ikony.odswiez; tekst: @tr("Check for updates"); klik => { root.sprawdz-wersje(); } }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ========================== prawy panel gry (biblioteka i strona gry)
+                if (root.strona <= 1 || root.strona == 5) && root.jest-wybrana: Rectangle {
+                    width: 330px;
+                    background: Paleta.panel;
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: Paleta.ramka;
+                    Flickable {
+                        width: 100%;
+                        height: 100%;
+                        content-height: panel.preferred-height;
+                        panel := VerticalLayout {
+                            width: parent.width;
+                            padding: 12px;
+                            padding-top: 14px;
+                            spacing: 10px;
+                            alignment: start;
+                            Rectangle {
+                                height: 170px;
+                                border-radius: 10px;
+                                clip: true;
+                                background: Paleta.karta-jasna;
+                                Image { width: 100%; height: 100%; source: root.strona == 5 ? root.sg-okladka : root.gw.okladka; image-fit: cover; }
+                                if root.strona != 5: Rectangle {
+                                    background: @linear-gradient(180deg, #00000000 35%, #0e1116e6 100%);
+                                }
+                                if root.strona != 5: Text {
+                                    x: 14px; y: parent.height - self.height - 12px; width: parent.width - 28px;
+                                    text: root.gw.tytul; color: Paleta.tekst; font-size: 22px; font-weight: 700; wrap: word-wrap;
+                                }
+                            }
+                            if root.strona == 5: Text { text: root.gw.tytul; color: Paleta.tekst; font-size: 23px; font-weight: 700; wrap: word-wrap; }
+                            if root.strona != 5: HorizontalLayout {
+                                spacing: 6px;
+                                Odznaka { tekst: @tr("Owned on GOG"); ikona: Ikony.check; }
+                                Odznaka { tekst: @tr("DRM-free"); ikona: Ikony.klodka; }
+                                Odznaka { tekst: @tr("Offline"); ikona: Ikony.pobieranie; }
+                            }
+                            // główny przycisk z rozwijaniem
+                            Rectangle {
+                                height: 46px;
+                                border-radius: 9px;
+                                background: gp.has-hover ? Paleta.akcent-hover : Paleta.akcent;
+                                border-width: 1px;
+                                border-color: Paleta.akcent-ramka;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 10px;
+                                    padding-right: 44px;
+                                    Ikona { y: (parent.height - self.height) / 2; source: root.gw.zainstalowana ? Ikony.graj : Ikony.pobieranie; width: root.gw.zainstalowana ? 16px : 19px; height: self.width; }
+                                    Text { text: root.gw.zainstalowana ? @tr("Play") : @tr("Install"); color: Paleta.tekst; font-size: 18px; font-weight: 600; vertical-alignment: center; }
+                                }
+                                gp := TouchArea {
+                                    width: parent.width - 44px;
+                                    x: 0;
+                                    mouse-cursor: pointer;
+                                    clicked => { if root.gw.zainstalowana { root.graj(root.wybrana); } else { root.dlg-otworz(root.wybrana, false); } }
+                                }
+                                Rectangle { x: parent.width - 44px; width: 1px; background: Paleta.akcent-ramka; }
+                                Rectangle {
+                                    x: parent.width - 43px; width: 43px;
+                                    Ikona { source: Ikony.chevron-dol; width: 17px; height: 17px; }
+                                    TouchArea { mouse-cursor: pointer; clicked => { menu-gry.show(); } }
+                                }
+                            }
+                            if root.strona == 5 && !root.gw.zainstalowana: Przycisk { height: 42px; ma-ikone: true; ikona: Ikony.graj; rozmiar-ikony: 14px; rozmiar-tekstu: 16px; tekst: @tr("Play"); aktywny: false; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Przycisk {
+                                    horizontal-stretch: 1;
+                                    ma-ikone: true; ikona: Ikony.check;
+                                    tekst: @tr("Verify files");
+                                    aktywny: root.gw.zainstalowana;
+                                    klik => { root.sprawdz(root.wybrana); }
+                                }
+                                Przycisk {
+                                    horizontal-stretch: 1;
+                                    ma-ikone: true; ikona: Ikony.ustawienia;
+                                    tekst: @tr("Manage") + "  ⌄";
+                                    klik => { menu-gry.show(); }
+                                }
+                            }
+                            if root.strona == 5: Przycisk { ma-ikone: true; ikona: Ikony.pobieranie; tekst: @tr("Offline installer"); klik => { root.dlg-otworz(root.wybrana, true); } }
+                            Kreska { }
+                            if root.strona == 5: VerticalLayout {
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    Text { text: @tr("Achievements"); color: Paleta.tekst; font-size: 17px; font-weight: 700; horizontal-stretch: 1; }
+                                    Text { text: root.szczegoly-osiagniecia; color: Paleta.tekst; font-size: 14px; }
+                                }
+                                if root.osg-wszystkie > 0: Postep { wartosc: root.osg-zdobyte / max(1, root.osg-wszystkie); height: 10px; }
+                                if root.osg-ikony.length > 0: HorizontalLayout {
+                                    spacing: 6px;
+                                    
+                                    for o in root.osg-ikony: Rectangle {
+                                        width: 42px; height: 42px; border-radius: 6px; clip: true; background: Paleta.karta-jasna;
+                                        border-width: 1px; border-color: Paleta.ramka-jasna;
+                                        Image { width: 100%; height: 100%; source: o; image-fit: cover; }
+                                    }
+                                    if root.osg-zdobyte > root.osg-ikony.length: Rectangle {
+                                        width: 42px; height: 42px; border-radius: 6px; background: Paleta.przycisk;
+                                        border-width: 1px; border-color: Paleta.ramka-jasna;
+                                        Text { text: "+" + (root.osg-zdobyte - root.osg-ikony.length); color: Paleta.tekst; font-size: 14px; }
+                                    }
+Rectangle { horizontal-stretch: 1; }
+}
+                                Kreska { }
+                            }
+                            if root.strona != 5: VerticalLayout {
+                                spacing: 8px;
+                                Pole { nazwa: @tr("Status"); wartosc: root.gw.zainstalowana ? @tr("game" => "Installed") : @tr("game" => "Not installed"); kolor: root.gw.zainstalowana ? Paleta.zielony : Paleta.tekst; }
+                                Pole { nazwa: @tr("Version"); wartosc: root.gw.wersja == "" ? "—" : root.gw.wersja; }
+                                Pole { nazwa: @tr("Size"); wartosc: root.gw.rozmiar; }
+                                Pole { nazwa: @tr("Last played"); wartosc: root.gw.ostatnio; }
+                                Pole { nazwa: @tr("Play time"); wartosc: root.gw.czas; }
+                            }
+                            if root.strona != 5: Kreska { }
+                            Rectangle {
+                                height: cz.preferred-height;
+                                cz := HorizontalLayout {
+                                    spacing: 14px;
+                                    padding-top: 2px;
+                                    padding-bottom: 2px;
+                                    Ikona { y: (parent.height - self.height) / 2; source: Ikony.chmura; width: 30px; height: 30px; }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+                                        Text { text: @tr("Cloud saves"); color: Paleta.tekst; font-size: 15px; font-weight: 600; }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            Ikona { y: (parent.height - self.height) / 2; width: 15px; height: 15px; source: root.szczegoly-chmura-ok ? Ikony.check-okrag : Ikony.okrag; kolor: root.szczegoly-chmura-ok ? Paleta.zielony : Paleta.tekst-slaby; }
+                                            Text { text: root.szczegoly-chmura-stan; color: root.szczegoly-chmura-ok ? Paleta.zielony : Paleta.tekst-slaby; font-size: 13px; }
+                                        }
+                                        Text { text: root.szczegoly-chmura; color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
+                                    }
+                                    Ikona { y: (parent.height - self.height) / 2; source: Ikony.chevron-prawo; width: 18px; height: 18px; }
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { if root.gw.zainstalowana && root.gw.system == "windows" { root.synchronizuj(root.wybrana); } }
+                                }
+                            }
+                            Kreska { }
+                            if root.strona == 5: VerticalLayout {
+                                spacing: 8px;
+                                Text { text: @tr("Installation"); color: Paleta.tekst; font-size: 17px; font-weight: 700; }
+                                Pole { nazwa: @tr("Status"); wartosc: root.gw.zainstalowana ? @tr("game" => "Installed") : @tr("game" => "Not installed"); kolor: Paleta.zielony; szerokosc-nazwy: 150px; }
+                                Pole { nazwa: @tr("Version"); wartosc: root.gw.wersja == "" ? "—" : root.gw.wersja; szerokosc-nazwy: 150px; }
+                                Pole { nazwa: @tr("Size"); wartosc: root.gw.rozmiar; szerokosc-nazwy: 150px; }
+                                Pole { nazwa: @tr("Systems"); wartosc: root.gw.systemy; szerokosc-nazwy: 150px; }
+                                Pole { nazwa: @tr("Last played"); wartosc: root.gw.ostatnio; szerokosc-nazwy: 150px; }
+                                Pole { nazwa: @tr("Play time"); wartosc: root.gw.czas; szerokosc-nazwy: 150px; }
+                            }
+                            if root.strona != 5: VerticalLayout {
+                                spacing: 8px;
+                                Text { text: @tr("Description"); color: Paleta.tekst; font-size: 18px; font-weight: 700; }
+                                Text { text: root.gw.opis == "" ? "—" : root.gw.opis; color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    
+                                    for t in root.gw.tagi: Rectangle {
+                                        height: 26px;
+                                        width: tg2.preferred-width + 20px;
+                                        border-radius: 13px;
+                                        background: Paleta.przycisk;
+                                        border-width: 1px;
+                                        border-color: Paleta.ramka-jasna;
+                                        tg2 := Text { text: t; color: Paleta.tekst; font-size: 11px; }
+                                    }
+Rectangle { horizontal-stretch: 1; }
+}
+                                Przycisk { tekst: @tr("Game page") + "  ›"; klik => { root.otworz-strone(root.wybrana); } }
+                            }
+                            if root.gw.zainstalowana && root.gw.system == "windows": HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: @tr("Runner"); color: Paleta.tekst-slaby; vertical-alignment: center; }
+                                Lista {
+                                    horizontal-stretch: 1;
+                                    model: root.runnery;
+                                    current-index <=> root.runner-indeks;
+                                    selected(v) => { root.ustaw-runner(root.wybrana, v); }
+                                }
+                            }
+                        }
+                    }
+                    menu-gry := PopupWindow {
+                        x: 12px; y: 290px; width: parent.width - 24px;
+                        Rectangle {
+                            background: Paleta.karta-jasna;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Paleta.ramka-jasna;
+                            VerticalLayout {
+                                padding: 6px;
+                                for m[i] in [
+                                    { i: Ikony.biblioteka, t: @tr("Game page"), a: true },
+                                    { i: Ikony.odswiez, t: @tr("Check for update"), a: root.gw.zainstalowana },
+                                    { i: Ikony.folder, t: @tr("Open folder"), a: root.gw.zainstalowana },
+                                    { i: Ikony.pobieranie, t: @tr("Offline installer…"), a: true },
+                                    { i: Ikony.chmura, t: @tr("Sync saves now"), a: root.gw.zainstalowana && root.gw.system == "windows" },
+                                    { i: Ikony.plus, t: @tr("Install another version…"), a: true },
+                                    { i: Ikony.kosz, t: @tr("Uninstall"), a: root.gw.zainstalowana }
+                                ]: Rectangle {
+                                    height: 38px;
+                                    border-radius: 7px;
+                                    opacity: m.a ? 1 : 0.4;
+                                    background: tm2.has-hover && m.a ? Paleta.przycisk-hover : transparent;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        spacing: 10px;
+                                        Ikona { y: (parent.height - self.height) / 2; source: m.i; width: 17px; height: 17px; kolor: i == 6 ? Paleta.czerwony : Paleta.tekst; }
+                                        Text { text: m.t; color: i == 6 ? Paleta.czerwony : Paleta.tekst; vertical-alignment: center; }
+                                    }
+                                    tm2 := TouchArea {
+                                        enabled: m.a;
+                                        clicked => {
+                                            if i == 0 { root.otworz-strone(root.wybrana); }
+                                            if i == 1 { root.aktualizuj(root.wybrana); }
+                                            if i == 2 { root.otworz-folder(root.wybrana); }
+                                            if i == 3 { root.dlg-otworz(root.wybrana, true); }
+                                            if i == 4 { root.synchronizuj(root.wybrana); }
+                                            if i == 5 { root.dlg-otworz(root.wybrana, false); }
+                                            if i == 6 { root.odinstaluj(root.wybrana); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
       }
     }
 
-    // okno instalacji
+    // ---------------- okno instalacji
     if root.dlg-widoczny: Rectangle {
         background: #000000aa;
         TouchArea { clicked => { root.dlg-widoczny = false; } }
         Rectangle {
-            width: 480px; height: 400px;
-            border-radius: 14px; background: Paleta.pasek; border-width: 1px; border-color: Paleta.ramka;
+            width: 500px;
+            height: dl.preferred-height;
+            border-radius: 14px;
+            background: Paleta.panel;
+            border-width: 1px;
+            border-color: Paleta.ramka-jasna;
             TouchArea { }
-            VerticalLayout {
-                padding: 22px; spacing: 10px;
-                Text { text: root.dlg-instalator ? @tr("Offline installer – {}", root.dlg-tytul) : @tr("Install – {}", root.dlg-tytul); color: Paleta.tekst; font-size: 20px; font-weight: 800; overflow: elide; }
+            dl := VerticalLayout {
+                padding: 24px;
+                spacing: 10px;
+                Text { text: root.dlg-instalator ? @tr("Offline installer – {}", root.dlg-tytul) : @tr("Install – {}", root.dlg-tytul); color: Paleta.tekst; font-size: 21px; font-weight: 700; wrap: word-wrap; }
                 Text { text: @tr("Platform"); color: Paleta.tekst-slaby; }
-                ComboBox {
+                Lista {
                     model: root.dlg-systemy;
                     current-index <=> root.dlg-system-indeks;
                     selected(v) => { root.dlg-system(v); }
                 }
                 Text { text: @tr("Game language"); color: Paleta.tekst-slaby; }
-                ComboBox { model: root.dlg-jezyki; current-index <=> root.dlg-jezyk-indeks; }
+                Lista { model: root.dlg-jezyki; current-index <=> root.dlg-jezyk-indeks; }
                 Text { text: @tr("Base folder"); color: Paleta.tekst-slaby; }
                 LineEdit { text <=> root.dlg-katalog; }
                 Text { text: root.dlg-info; color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
-                HorizontalLayout { spacing: 10px; alignment: end;
-                    Przycisk { width: 120px; tekst: @tr("Cancel"); klik => { root.dlg-widoczny = false; } }
-                    Przycisk { width: 190px; tekst: root.dlg-instalator ? @tr("Download installer") : @tr("Start installation"); glowny: true; aktywny: root.dlg-systemy.length > 0; klik => { root.dlg-potwierdz(); } }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    padding-top: 6px;
+                    Przycisk { tekst: @tr("Cancel"); klik => { root.dlg-widoczny = false; } }
+                    Przycisk { tekst: root.dlg-instalator ? @tr("Download installer") : @tr("Start installation"); glowny: true; aktywny: root.dlg-systemy.length > 0; klik => { root.dlg-potwierdz(); } }
                 }
             }
         }
     }
 
-    // dymek powiadomienia
+    // ---------------- dymek powiadomienia
     if root.powiadomienie != "": Rectangle {
-        x: parent.width - self.width - 24px;
+        x: (parent.width - self.width) / 2;
         y: parent.height - self.height - 24px;
-        width: 380px; height: 64px;
-        border-radius: 12px; background: Paleta.karta-jasna; border-width: 1px; border-color: Paleta.akcent;
-        Text { x: 14px; width: parent.width - 28px; text: root.powiadomienie; color: Paleta.tekst; wrap: word-wrap; vertical-alignment: center; }
+        width: min(560px, parent.width - 80px);
+        height: max(52px, pw.preferred-height + 24px);
+        border-radius: 10px;
+        background: #25344b;
+        border-width: 1px;
+        border-color: #7694d0;
+        pw := Text { x: 18px; width: parent.width - 36px; text: root.powiadomienie; color: Paleta.tekst; wrap: word-wrap; vertical-alignment: center; }
     }
 }

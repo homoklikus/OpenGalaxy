@@ -1,0 +1,409 @@
+// OpenGalaxy – wspólne elementy interfejsu: paleta, ikony i komponenty (wg docs/ui).
+import { ComboBox } from "std-widgets.slint";
+
+export global Paleta {
+    out property <color> tlo: #0e1116;
+    out property <color> tlo-gora: #10141a;
+    out property <color> pasek: #141923;
+    out property <color> panel: #12161c;
+    out property <color> karta: #171a20;
+    out property <color> karta-jasna: #20242c;
+    out property <color> przycisk: #23272f;
+    out property <color> przycisk-hover: #2c313b;
+    out property <color> ramka: #2a2f39;
+    out property <color> ramka-jasna: #3a414f;
+    out property <color> akcent: #4d64b0;
+    out property <color> akcent-hover: #5a72c4;
+    out property <color> akcent-jasny: #7d97f5;
+    out property <color> akcent-tlo: #33426c;
+    out property <color> akcent-ramka: #5b75d4;
+    out property <color> tekst: #f3f5f9;
+    out property <color> tekst-slaby: #b2b8c6;
+    out property <color> tekst-ciemny: #808898;
+    out property <color> zielony: #63cf6b;
+    out property <color> pomaranczowy: #f0a74b;
+    out property <color> czerwony: #e5675f;
+}
+
+export global Ikony {
+    out property <image> logo: @image-url("ikony/logo.png");
+    out property <image> dom: @image-url("ikony/dom.svg");
+    out property <image> biblioteka: @image-url("ikony/biblioteka.svg");
+    out property <image> sklep: @image-url("ikony/sklep.svg");
+    out property <image> zainstalowane: @image-url("ikony/zainstalowane.svg");
+    out property <image> pobieranie: @image-url("ikony/pobieranie.svg");
+    out property <image> znajomi: @image-url("ikony/znajomi.svg");
+    out property <image> ustawienia: @image-url("ikony/ustawienia.svg");
+    out property <image> szukaj: @image-url("ikony/szukaj.svg");
+    out property <image> dzwonek: @image-url("ikony/dzwonek.svg");
+    out property <image> wstecz: @image-url("ikony/wstecz.svg");
+    out property <image> dalej: @image-url("ikony/dalej.svg");
+    out property <image> chevron-dol: @image-url("ikony/chevron-dol.svg");
+    out property <image> chevron-prawo: @image-url("ikony/chevron-prawo.svg");
+    out property <image> chevron-lewo: @image-url("ikony/chevron-lewo.svg");
+    out property <image> check: @image-url("ikony/check.svg");
+    out property <image> check-okrag: @image-url("ikony/check-okrag.svg");
+    out property <image> okrag: @image-url("ikony/okrag.svg");
+    out property <image> chmura: @image-url("ikony/chmura.svg");
+    out property <image> folder: @image-url("ikony/folder.svg");
+    out property <image> x: @image-url("ikony/x.svg");
+    out property <image> siatka: @image-url("ikony/siatka.svg");
+    out property <image> lista: @image-url("ikony/lista.svg");
+    out property <image> pad: @image-url("ikony/pad.svg");
+    out property <image> tarcza: @image-url("ikony/tarcza.svg");
+    out property <image> tag: @image-url("ikony/tag.svg");
+    out property <image> dysk: @image-url("ikony/dysk.svg");
+    out property <image> uchwyt: @image-url("ikony/uchwyt.svg");
+    out property <image> zegar: @image-url("ikony/zegar.svg");
+    out property <image> odswiez: @image-url("ikony/odswiez.svg");
+    out property <image> kalendarz: @image-url("ikony/kalendarz.svg");
+    out property <image> info: @image-url("ikony/info.svg");
+    out property <image> monitor: @image-url("ikony/monitor.svg");
+    out property <image> zasilanie: @image-url("ikony/zasilanie.svg");
+    out property <image> suwaki: @image-url("ikony/suwaki.svg");
+    out property <image> uzytkownik: @image-url("ikony/uzytkownik.svg");
+    out property <image> klodka: @image-url("ikony/klodka.svg");
+    out property <image> trofeum: @image-url("ikony/trofeum.svg");
+    out property <image> plus: @image-url("ikony/plus.svg");
+    out property <image> kosz: @image-url("ikony/kosz.svg");
+    out property <image> wyloguj: @image-url("ikony/wyloguj.svg");
+    out property <image> link: @image-url("ikony/link.svg");
+    out property <image> laptop: @image-url("ikony/laptop.svg");
+    out property <image> graj: @image-url("ikony/graj.svg");
+    out property <image> pauza: @image-url("ikony/pauza.svg");
+    out property <image> kropki: @image-url("ikony/kropki.svg");
+    out property <image> kolejnosc: @image-url("ikony/kolejnosc.svg");
+    out property <image> weryfikacja: @image-url("ikony/weryfikacja.svg");
+    out property <image> klepsydra: @image-url("ikony/klepsydra.svg");
+    out property <image> gora: @image-url("ikony/gora.svg");
+    out property <image> wykres: @image-url("ikony/wykres.svg");
+    out property <image> kod: @image-url("ikony/kod.svg");
+    out property <image> cechy-swiat: @image-url("ikony/cechy-swiat.svg");
+    out property <image> cechy-historia: @image-url("ikony/cechy-historia.svg");
+    out property <image> cechy-ustawienia: @image-url("ikony/cechy-ustawienia.svg");
+    out property <image> gwiazda: @image-url("ikony/gwiazdki.svg");
+}
+
+export component Ikona inherits Image {
+    in property <color> kolor: Paleta.tekst;
+    width: 20px;
+    height: 20px;
+    colorize: kolor;
+    image-fit: contain;
+}
+
+/// Przycisk z tekstem i opcjonalną ikoną.
+export component Przycisk inherits Rectangle {
+    in property <string> tekst;
+    in property <image> ikona;
+    in property <bool> ma-ikone: false;
+    in property <bool> glowny: false;
+    in property <bool> aktywny: true;
+    in property <length> rozmiar-tekstu: 14px;
+    in property <length> rozmiar-ikony: 18px;
+    callback klik();
+    height: 38px;
+    min-width: zawartosc.preferred-width + 28px;
+    border-radius: 8px;
+    background: !aktywny ? Paleta.przycisk : glowny ? (dotyk.has-hover ? Paleta.akcent-hover : Paleta.akcent) : (dotyk.has-hover ? Paleta.przycisk-hover : Paleta.przycisk);
+    border-width: 1px;
+    border-color: glowny ? Paleta.akcent-ramka : Paleta.ramka-jasna;
+    opacity: aktywny ? 1 : 0.5;
+    zawartosc := HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        if root.ma-ikone: Ikona {
+            y: (parent.height - self.height) / 2;
+            source: root.ikona;
+            width: root.rozmiar-ikony;
+            height: root.rozmiar-ikony;
+        }
+        Text {
+            text: root.tekst;
+            color: Paleta.tekst;
+            font-size: root.rozmiar-tekstu;
+            font-weight: root.glowny ? 700 : 500;
+            vertical-alignment: center;
+        }
+    }
+    dotyk := TouchArea {
+        enabled: root.aktywny;
+        mouse-cursor: pointer;
+        clicked => { root.klik(); }
+    }
+}
+
+/// Kwadratowy przycisk z samą ikoną.
+export component PrzyciskIkona inherits Rectangle {
+    in property <image> ikona;
+    in property <bool> aktywny: true;
+    in property <bool> glowny: false;
+    in property <bool> bez-tla: false;
+    in property <length> rozmiar-ikony: 18px;
+    callback klik();
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    background: bez-tla ? (d.has-hover ? Paleta.przycisk : transparent) : glowny ? (d.has-hover ? Paleta.akcent-hover : Paleta.akcent) : (d.has-hover ? Paleta.przycisk-hover : Paleta.przycisk);
+    border-width: bez-tla ? 0 : 1px;
+    border-color: glowny ? Paleta.akcent-ramka : Paleta.ramka-jasna;
+    opacity: aktywny ? 1 : 0.4;
+    Ikona {
+        source: root.ikona;
+        width: root.rozmiar-ikony;
+        height: root.rozmiar-ikony;
+    }
+    d := TouchArea {
+        enabled: root.aktywny;
+        mouse-cursor: pointer;
+        clicked => { root.klik(); }
+    }
+}
+
+/// Pozycja paska bocznego.
+export component Nawigacja inherits Rectangle {
+    in property <string> tekst;
+    in property <image> ikona;
+    in property <bool> wybrana;
+    callback klik();
+    height: 46px;
+    border-radius: 9px;
+    background: wybrana ? Paleta.akcent-tlo : (d.has-hover ? Paleta.przycisk : transparent);
+    border-width: wybrana ? 1px : 0;
+    border-color: Paleta.akcent-ramka;
+    HorizontalLayout {
+        padding-left: 16px;
+        spacing: 16px;
+        Ikona {
+            y: (parent.height - self.height) / 2;
+            source: root.ikona;
+            width: 22px;
+            height: 22px;
+        }
+        Text {
+            text: root.tekst;
+            color: Paleta.tekst;
+            font-size: 16px;
+            font-weight: root.wybrana ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+    d := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.klik(); }
+    }
+}
+
+/// Filtr w kształcie pigułki.
+export component Chip inherits Rectangle {
+    in property <string> tekst;
+    in property <bool> wybrany;
+    in property <bool> kropka: false;
+    in property <image> ikona;
+    in property <bool> ma-ikone: false;
+    callback klik();
+    height: 34px;
+    width: w.preferred-width + 30px;
+    border-radius: 17px;
+    background: wybrany ? Paleta.akcent-tlo : (d.has-hover ? Paleta.przycisk-hover : Paleta.przycisk);
+    border-width: 1px;
+    border-color: wybrany ? Paleta.akcent-ramka : Paleta.ramka-jasna;
+    w := HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Text {
+            text: root.tekst;
+            color: Paleta.tekst;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        if root.ma-ikone: Ikona {
+            y: (parent.height - self.height) / 2;
+            source: root.ikona;
+            width: 14px;
+            height: 14px;
+        }
+    }
+    if root.kropka: Rectangle {
+        x: parent.width - 12px;
+        y: 3px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Paleta.akcent-jasny;
+    }
+    d := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.klik(); }
+    }
+}
+
+/// Mała odznaka (np. „Własność z GOG”).
+export component Odznaka inherits Rectangle {
+    in property <string> tekst;
+    in property <image> ikona;
+    in property <color> kolor: Paleta.tekst;
+    in property <color> tlo: Paleta.przycisk;
+    height: 24px;
+    width: w.preferred-width + 16px;
+    border-radius: 6px;
+    background: tlo;
+    border-width: 1px;
+    border-color: Paleta.ramka-jasna;
+    w := HorizontalLayout {
+        alignment: center;
+        spacing: 5px;
+        Ikona {
+            y: (parent.height - self.height) / 2;
+            source: root.ikona;
+            width: 12px;
+            height: 12px;
+            kolor: root.kolor;
+        }
+        Text {
+            text: root.tekst;
+            color: root.kolor;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// Wiersz „nazwa – wartość”.
+export component Pole inherits HorizontalLayout {
+    in property <string> nazwa;
+    in property <string> wartosc;
+    in property <color> kolor: Paleta.tekst;
+    in property <length> szerokosc-nazwy: 140px;
+    spacing: 10px;
+    Text {
+        width: root.szerokosc-nazwy;
+        text: root.nazwa;
+        color: Paleta.tekst-slaby;
+        font-size: 14px;
+    }
+    Text {
+        text: root.wartosc;
+        color: root.kolor;
+        font-size: 14px;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
+}
+
+/// Przełącznik w stylu makiety.
+export component Przelacznik inherits Rectangle {
+    in-out property <bool> wlaczony;
+    in property <bool> aktywny: true;
+    callback przelaczono(bool);
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    background: wlaczony ? Paleta.akcent : #3a3f49;
+    border-width: 1px;
+    border-color: wlaczony ? Paleta.akcent-ramka : #4b515d;
+    opacity: aktywny ? 1 : 0.5;
+    Rectangle {
+        x: root.wlaczony ? parent.width - self.width - 3px : 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: #f2f4f8;
+        animate x { duration: 120ms; }
+    }
+    TouchArea {
+        enabled: root.aktywny;
+        mouse-cursor: pointer;
+        clicked => {
+            root.wlaczony = !root.wlaczony;
+            root.przelaczono(root.wlaczony);
+        }
+    }
+}
+
+/// Wiersz ustawienia: tytuł, opis i przełącznik.
+export component WierszPrzelacznika inherits HorizontalLayout {
+    in property <string> tytul;
+    in property <string> opis;
+    in-out property <bool> wlaczony;
+    in property <bool> aktywny: true;
+    callback przelaczono(bool);
+    spacing: 12px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text { text: root.tytul; color: Paleta.tekst; font-size: 14px; wrap: word-wrap; }
+        if root.opis != "": Text { text: root.opis; color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap; }
+    }
+    VerticalLayout {
+        alignment: center;
+        Przelacznik {
+            wlaczony <=> root.wlaczony;
+            aktywny: root.aktywny;
+            przelaczono(v) => { root.przelaczono(v); }
+        }
+    }
+}
+
+/// Karta z nagłówkiem i ikoną.
+export component Karta inherits Rectangle {
+    in property <string> tytul;
+    in property <image> ikona;
+    in property <bool> ma-ikone: false;
+    in property <length> wypelnienie: 16px;
+    background: Paleta.karta;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Paleta.ramka;
+    VerticalLayout {
+        padding: root.wypelnienie;
+        spacing: 10px;
+        if root.tytul != "": HorizontalLayout {
+            spacing: 12px;
+            if root.ma-ikone: Ikona {
+                y: (parent.height - self.height) / 2;
+                source: root.ikona;
+                width: 22px;
+                height: 22px;
+            }
+            Text {
+                text: root.tytul;
+                color: Paleta.tekst;
+                font-size: 17px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+        @children
+    }
+}
+
+/// Cienki pasek postępu.
+export component Postep inherits Rectangle {
+    in property <float> wartosc;
+    in property <color> kolor: Paleta.akcent-jasny;
+    height: 8px;
+    border-radius: 4px;
+    background: #2e3440;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.wartosc, 0, 1);
+        height: parent.height;
+        border-radius: parent.border-radius;
+        background: root.kolor;
+    }
+}
+
+/// Lista rozwijana w kolorach makiety.
+export component Lista inherits ComboBox {
+    height: 36px;
+}
+
+/// Kreska oddzielająca.
+export component Kreska inherits Rectangle {
+    height: 1px;
+    background: Paleta.ramka;
+}
