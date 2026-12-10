@@ -596,8 +596,8 @@ msgstr "Usługa SDK dla gier"
 msgid "Screenshots"
 msgstr "Zrzuty ekranu"
 
-msgid "Search games, store or library…"
-msgstr "Szukaj gier, sklepu lub biblioteki…"
+msgid "Search games"
+msgstr "Szukaj gier"
 
 msgid "Settings"
 msgstr "Ustawienia"
