@@ -330,6 +330,106 @@ async fn zadanie_instalacji(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, wpi
     przeladuj(Some(k), okno, stan).await;
 }
 
+/// Plik obrazu z pamięci podręcznej (pobiera, jeśli trzeba).
+async fn obraz_z_sieci(http: &reqwest::Client, url: &str) -> Option<PathBuf> {
+    let kat = sciezki::pamiec_podreczna().ok()?.join("obrazy");
+    let _ = std::fs::create_dir_all(&kat);
+    let p = kat.join(format!("{:x}.img", md5::compute(url)));
+    if !p.is_file() {
+        let b = http.get(url).send().await.ok()?.error_for_status().ok()?.bytes().await.ok()?;
+        std::fs::write(&p, &b).ok()?;
+    }
+    Some(p)
+}
+
+/// Strona gry: opis, zrzuty, DLC, dziennik zmian.
+fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, stan: &Wspolny, i: i32) {
+    let Some(w) = wpis_wybrany(stan, i) else { return };
+    okno.set_strona(5);
+    okno.set_sg_zakladka(0);
+    okno.set_sg_zrzut(0);
+    okno.set_sg_tytul(w.tytul.clone().into());
+    okno.set_sg_tlo(obraz(&w.okladka));
+    okno.set_sg_opis("".into());
+    okno.set_sg_cechy("".into());
+    okno.set_sg_tagi("".into());
+    okno.set_sg_info("".into());
+    okno.set_sg_dziennik("".into());
+    okno.set_sg_zrzuty(ModelRc::new(VecModel::from(Vec::<Image>::new())));
+    okno.set_sg_dlc(ModelRc::new(VecModel::from(Vec::<DlcWiersz>::new())));
+    let Some(k) = k.filter(|_| w.gog) else {
+        okno.set_sg_opis("Szczegóły są dostępne dla gier GOG po zalogowaniu.".into());
+        return;
+    };
+    okno.set_sg_ladowanie(true);
+    let o = okno.as_weak();
+    rt.spawn(async move {
+        let wynik = og_core::sklep::szczegoly(&k, &w.id, "pl-PL").await;
+        // najpierw teksty, obrazy potem
+        let s = match wynik {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ok) = o.upgrade() {
+                        ok.set_sg_ladowanie(false);
+                        ok.set_sg_opis(format!("Nie udało się wczytać strony gry: {e:#}").into());
+                    }
+                });
+                return;
+            }
+        };
+        let (tlo_url, zrzuty_url) = (s.tlo.clone(), s.zrzuty.clone());
+        let o2 = o.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ok) = o2.upgrade() else { return };
+            ok.set_sg_ladowanie(false);
+            let mut info = Vec::new();
+            if let Some(d) = &s.data_wydania {
+                info.push(format!("Premiera {d}"));
+            }
+            if !s.producenci.is_empty() {
+                info.push(s.producenci.join(", "));
+            }
+            if let Some(w) = &s.wydawca {
+                info.push(format!("wydawca {w}"));
+            }
+            info.push("Własność w GOG • Bez DRM".into());
+            ok.set_sg_info(info.join("  •  ").into());
+            ok.set_sg_opis(s.opis.into());
+            ok.set_sg_cechy(s.cechy.into());
+            ok.set_sg_tagi(s.tagi.join("  ·  ").into());
+            ok.set_sg_dziennik(s.dziennik.into());
+            let d: Vec<DlcWiersz> = s.dlc.into_iter().map(|d| DlcWiersz { tytul: d.tytul.into(), posiadane: d.posiadane }).collect();
+            ok.set_sg_dlc(ModelRc::new(VecModel::from(d)));
+        });
+        if let Some(u) = tlo_url {
+            if let Some(p) = obraz_z_sieci(k.http(), &u).await {
+                let o3 = o.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ok) = o3.upgrade() {
+                        ok.set_sg_tlo(obraz(&Some(p)));
+                    }
+                });
+            }
+        }
+        use futures::StreamExt;
+        let pliki: Vec<Option<PathBuf>> = futures::stream::iter(zrzuty_url.into_iter().take(20))
+            .map(|u| {
+                let k = k.clone();
+                async move { obraz_z_sieci(k.http(), &u).await }
+            })
+            .buffered(6)
+            .collect()
+            .await;
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ok) = o.upgrade() {
+                let z: Vec<Image> = pliki.into_iter().flatten().map(|p| obraz(&Some(p))).collect();
+                ok.set_sg_zrzuty(ModelRc::new(VecModel::from(z)));
+            }
+        });
+    });
+}
+
 fn wczytaj_ustawienia(okno: &Okno) {
     let u = sciezki::UstawieniaOgolne::wczytaj();
     okno.set_ust_czas_gry(u.czas_gry());
@@ -616,6 +716,14 @@ fn main() -> Result<()> {
         okno.on_wybierz(move |i| {
             if let Some(ok) = o.upgrade() {
                 szczegoly(&h2, kl.borrow().clone(), &ok, &st, i);
+            }
+        });
+    }
+    {
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
+        okno.on_otworz_strone(move |i| {
+            if let Some(ok) = o.upgrade() {
+                otworz_strone(&h2, kl.borrow().clone(), &ok, &st, i);
             }
         });
     }

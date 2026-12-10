@@ -146,6 +146,13 @@ enum Polecenie {
         #[arg(long)]
         aktualizuj: bool,
     },
+    /// Strona gry: opis, tagi, DLC, zrzuty, dziennik zmian.
+    Gra {
+        gra: String,
+        /// Pokaż cały dziennik zmian.
+        #[arg(long)]
+        dziennik: bool,
+    },
     /// Ustawienia prywatności: obecność („gra w…” u znajomych) i zgłaszanie czasu gry.
     Prywatnosc {
         /// Pokazywać znajomym, w co grasz: tak | nie.
@@ -224,6 +231,23 @@ async fn main() -> Result<()> {
         Polecenie::Prywatnosc { obecnosc, czas_gry, chmura } => prywatnosc(obecnosc, czas_gry, chmura),
         Polecenie::Osiagniecia { gra } => osiagniecia(&gra).await,
         Polecenie::Znajomi => znajomi().await,
+        Polecenie::Gra { gra, dziennik } => {
+            let k = Klient::z_dysku()?;
+            let (id, _) = id_gry(&k, &gra).await?;
+            let s = og_core::sklep::szczegoly(&k, &id, "pl-PL").await?;
+            println!("{} ({id})", s.tytul);
+            println!("Premiera: {} • {} • wydawca: {}", s.data_wydania.unwrap_or_default(), s.producenci.join(", "), s.wydawca.unwrap_or_default());
+            println!("Tagi: {}", s.tagi.join(", "));
+            println!("\n{}\n", s.opis.chars().take(600).collect::<String>());
+            println!("Zrzuty ekranu: {}", s.zrzuty.len());
+            println!("DLC: {}", s.dlc.len());
+            for d in &s.dlc {
+                println!("  {} {}", if d.posiadane { "✔" } else { "·" }, d.tytul);
+            }
+            let dz: String = if dziennik { s.dziennik.clone() } else { s.dziennik.lines().take(12).collect::<Vec<_>>().join("\n") };
+            println!("\nDziennik zmian:\n{dz}");
+            Ok(())
+        }
         Polecenie::Wersja { aktualizuj } => {
             use og_core::samoaktualizacja as s;
             let http = Klient::nowy_http()?;

@@ -3588,8 +3588,10 @@ name = "og-ui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "futures",
  "md5",
  "og-core",
+ "reqwest",
  "serde_json",
  "slint",
  "slint-build",

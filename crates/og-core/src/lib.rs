@@ -13,6 +13,7 @@ pub mod peer;
 pub mod pusher;
 pub mod samoaktualizacja;
 pub mod sdk;
+pub mod sklep;
 pub mod spolecznosc;
 pub mod sciezki;
 pub mod stale;

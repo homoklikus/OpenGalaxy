@@ -36,6 +36,11 @@ export struct Zadanie {
     aktywne: bool,
 }
 
+export struct DlcWiersz {
+    tytul: string,
+    posiadane: bool,
+}
+
 export struct ZnajomyWiersz {
     nazwa: string,
     stan: string,
@@ -249,6 +254,20 @@ export component Okno inherits Window {
     callback zapisz-ustawienia();
     callback ustaw-runner(int, string);
     callback sprawdz-wersje();
+    callback otworz-strone(int);
+    // strona gry (strona == 5)
+    in property <string> sg-tytul;
+    in property <image> sg-tlo;
+    in property <string> sg-opis;
+    in property <string> sg-cechy;
+    in property <string> sg-info;
+    in property <string> sg-tagi;
+    in property <[image]> sg-zrzuty;
+    in property <[DlcWiersz]> sg-dlc;
+    in property <string> sg-dziennik;
+    in property <bool> sg-ladowanie;
+    in-out property <int> sg-zakladka: 0;
+    in-out property <int> sg-zrzut: 0;
     in property <string> wersja;
     in property <string> stan-wersji;
 
@@ -291,6 +310,7 @@ export component Okno inherits Window {
 
         // ---------------- część główna
         VerticalLayout {
+            horizontal-stretch: 1;
             padding: 16px; spacing: 14px;
             // pasek górny
             HorizontalLayout {
@@ -348,6 +368,7 @@ export component Okno inherits Window {
                             Image { width: 100%; height: 100%; source: root.gry[root.wybrana].okladka; image-fit: cover; }
                         }
                         Text { text: root.gry[root.wybrana].tytul; color: Paleta.tekst; font-size: 20px; font-weight: 800; wrap: word-wrap; }
+                        Przycisk { tekst: "Strona gry  ›"; klik => { root.otworz-strone(root.wybrana); } }
                         if root.gry[root.wybrana].zainstalowana: Przycisk { tekst: "▶  Graj"; glowny: true; klik => { root.graj(root.wybrana); } }
                         if !root.gry[root.wybrana].zainstalowana: HorizontalLayout {
                             spacing: 8px;
@@ -386,6 +407,72 @@ export component Okno inherits Window {
                             }
                         }
                         Rectangle { }
+                    }
+                }
+            }
+
+            // ---------- strona gry
+            if root.strona == 5: VerticalLayout {
+                spacing: 12px; vertical-stretch: 1;
+                Rectangle {
+                    height: 230px; border-radius: 14px; clip: true; background: Paleta.karta;
+                    Image { width: 100%; height: 100%; source: root.sg-tlo; image-fit: cover; }
+                    Rectangle { background: @linear-gradient(90deg, #0e1220ee 0%, #0e122088 55%, #0e122000 100%); }
+                    VerticalLayout {
+                        padding: 24px; spacing: 8px; alignment: end;
+                        Rectangle {
+                            width: 130px; height: 26px; border-radius: 13px; background: Paleta.akcent.with-alpha(0.35);
+                            Text { text: "SZCZEGÓŁY GRY"; color: Paleta.akcent-jasny; font-size: 12px; font-weight: 700; }
+                        }
+                        Text { text: root.sg-tytul; color: Paleta.tekst; font-size: 34px; font-weight: 800; }
+                        Text { text: root.sg-info; color: Paleta.tekst-slaby; font-size: 13px; }
+                        HorizontalLayout { spacing: 10px; alignment: start;
+                            Przycisk { width: 140px; tekst: "‹ Biblioteka"; klik => { root.strona = 0; } }
+                            if root.wybrana >= 0 && root.wybrana < root.gry.length && root.gry[root.wybrana].zainstalowana: Przycisk { width: 140px; tekst: "▶  Graj"; glowny: true; klik => { root.graj(root.wybrana); } }
+                        }
+                    }
+                }
+                HorizontalLayout { spacing: 8px; alignment: start;
+                    Chip { tekst: "Przegląd"; wybrany: root.sg-zakladka == 0; klik => { root.sg-zakladka = 0; } }
+                    Chip { tekst: "Zrzuty ekranu (" + root.sg-zrzuty.length + ")"; wybrany: root.sg-zakladka == 1; klik => { root.sg-zakladka = 1; } }
+                    Chip { tekst: "DLC (" + root.sg-dlc.length + ")"; wybrany: root.sg-zakladka == 2; klik => { root.sg-zakladka = 2; } }
+                    Chip { tekst: "Dziennik zmian"; wybrany: root.sg-zakladka == 3; klik => { root.sg-zakladka = 3; } }
+                }
+                if root.sg-ladowanie: Text { text: "Wczytuję stronę gry…"; color: Paleta.tekst-slaby; }
+                if root.sg-zakladka == 0: ScrollView {
+                    VerticalLayout { spacing: 12px; padding-right: 12px;
+                        Text { text: root.sg-tagi; color: Paleta.akcent-jasny; font-size: 13px; wrap: word-wrap; }
+                        Text { text: root.sg-opis; color: Paleta.tekst; font-size: 14px; wrap: word-wrap; }
+                        if root.sg-cechy != "": Text { text: "Najważniejsze cechy"; color: Paleta.tekst; font-size: 18px; font-weight: 700; }
+                        if root.sg-cechy != "": Text { text: root.sg-cechy; color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; }
+                    }
+                }
+                if root.sg-zakladka == 1: VerticalLayout { spacing: 10px;
+                    Rectangle {
+                        border-radius: 12px; clip: true; background: Paleta.karta;
+                        if root.sg-zrzuty.length > 0: Image { width: 100%; height: 100%; source: root.sg-zrzuty[root.sg-zrzut]; image-fit: contain; }
+                    }
+                    HorizontalLayout { spacing: 10px; alignment: center; height: 40px;
+                        Przycisk { width: 60px; tekst: "‹"; klik => { root.sg-zrzut = Math.max(0, root.sg-zrzut - 1); } }
+                        Text { text: (root.sg-zrzut + 1) + " / " + root.sg-zrzuty.length; color: Paleta.tekst-slaby; vertical-alignment: center; }
+                        Przycisk { width: 60px; tekst: "›"; klik => { root.sg-zrzut = Math.min(root.sg-zrzuty.length - 1, root.sg-zrzut + 1); } }
+                    }
+                }
+                if root.sg-zakladka == 2: ScrollView {
+                    VerticalLayout { spacing: 8px; padding-right: 12px; alignment: start;
+                        if root.sg-dlc.length == 0: Text { text: "Gra nie ma DLC."; color: Paleta.tekst-slaby; }
+                        for d in root.sg-dlc: Rectangle {
+                            height: 44px; border-radius: 10px; background: Paleta.karta; border-width: 1px; border-color: Paleta.ramka;
+                            HorizontalLayout { padding-left: 14px; padding-right: 14px;
+                                Text { text: d.tytul; color: Paleta.tekst; vertical-alignment: center; overflow: elide; }
+                                Text { text: d.posiadane ? "✓ Posiadane" : "Nie posiadasz"; color: d.posiadane ? Paleta.zielony : Paleta.tekst-slaby; vertical-alignment: center; horizontal-alignment: right; }
+                            }
+                        }
+                    }
+                }
+                if root.sg-zakladka == 3: ScrollView {
+                    VerticalLayout { padding-right: 12px;
+                        Text { text: root.sg-dziennik == "" ? "Brak dziennika zmian." : root.sg-dziennik; color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; }
                     }
                 }
             }
