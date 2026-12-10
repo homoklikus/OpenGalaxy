@@ -3,6 +3,7 @@
 //! Wydanie (workflow `.github/workflows/release.yml`, tag `vX.Y.Z`) zawiera `opengalaxy-linux-x86_64.tar.gz`
 //! (katalog `opengalaxy/` z programami `og` i `opengalaxy`) oraz `….sha256`. Aktualizacja pobiera archiwum,
 //! sprawdza SHA-256 i podmienia programy w katalogu, z którego uruchomiono bieżący program (atomowo: zapis obok + rename).
+//! Wersja przenośna (AppImage) pobiera `OpenGalaxy-x86_64.AppImage` i podmienia sam plik AppImage.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use serde_json::Value;
 
 pub const REPOZYTORIUM: &str = "homoklikus/OpenGalaxy";
 const ARCHIWUM: &str = "opengalaxy-linux-x86_64.tar.gz";
+pub const APPIMAGE: &str = "OpenGalaxy-x86_64.AppImage";
 
 #[derive(Clone, Debug)]
 pub struct Wydanie {
@@ -53,9 +55,10 @@ pub async fn sprawdz(http: &reqwest::Client) -> Result<Option<Wydanie>> {
     let zasob = |nazwa: &str| {
         v["assets"].as_array().into_iter().flatten().find(|a| a["name"] == nazwa).and_then(|a| a["browser_download_url"].as_str()).map(String::from)
     };
+    let plik = if crate::sciezki::z_appimage() { APPIMAGE } else { ARCHIWUM };
     Ok(Some(Wydanie {
-        adres_archiwum: zasob(ARCHIWUM).context("wydanie nie zawiera archiwum dla Linuksa")?,
-        adres_sumy: zasob(&format!("{ARCHIWUM}.sha256")),
+        adres_archiwum: zasob(plik).with_context(|| format!("wydanie nie zawiera pliku {plik}"))?,
+        adres_sumy: zasob(&format!("{plik}.sha256")),
         strona: v["html_url"].as_str().unwrap_or_default().to_string(),
         wersja,
     }))
@@ -68,9 +71,10 @@ fn sha256_hex(b: &[u8]) -> String {
 
 /// Pobiera i instaluje wydanie do `katalog` (domyślnie katalog bieżącego programu). Zwraca podmienione pliki.
 pub async fn zainstaluj(http: &reqwest::Client, w: &Wydanie, katalog: Option<&Path>) -> Result<Vec<PathBuf>> {
+    let appimage = katalog.is_none() && crate::sciezki::z_appimage();
     let katalog = match katalog {
         Some(k) => k.to_path_buf(),
-        None => std::env::current_exe()?.parent().context("katalog programu")?.to_path_buf(),
+        None => crate::sciezki::plik_programu().context("plik programu")?.parent().context("katalog programu")?.to_path_buf(),
     };
     let ua = concat!("OpenGalaxy/", env!("CARGO_PKG_VERSION"));
     let archiwum = http.get(&w.adres_archiwum).header("User-Agent", ua).send().await?.error_for_status()?.bytes().await?;
@@ -84,6 +88,16 @@ pub async fn zainstaluj(http: &reqwest::Client, w: &Wydanie, katalog: Option<&Pa
             }
         }
         None => bail!("wydanie nie ma pliku z sumą SHA-256 – nie instaluję niesprawdzonego archiwum"),
+    }
+    if appimage {
+        // podmiana pliku AppImage (działająca kopia zostaje zamontowana do końca)
+        let cel = crate::sciezki::plik_programu().context("plik AppImage")?;
+        let tmp = katalog.join(".OpenGalaxy.AppImage.og-nowy");
+        std::fs::write(&tmp, &archiwum)?;
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
+        std::fs::rename(&tmp, &cel)?;
+        return Ok(vec![cel]);
     }
     let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(&archiwum[..]));
     let mut podmienione = Vec::new();

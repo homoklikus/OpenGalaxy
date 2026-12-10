@@ -9,7 +9,8 @@ permissions:
 
 jobs:
   linux:
-    runs-on: ubuntu-24.04
+    # older glibc (2.35) so the binaries and the AppImage run on more distributions
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: System libraries for Slint
@@ -24,9 +25,15 @@ jobs:
           cp target/release/og target/release/opengalaxy LICENSE README.md dist/opengalaxy/
           tar -C dist -czf opengalaxy-linux-x86_64.tar.gz opengalaxy
           sha256sum opengalaxy-linux-x86_64.tar.gz > opengalaxy-linux-x86_64.tar.gz.sha256
+      - name: AppImage
+        run: |
+          packaging/appimage.sh
+          mv dist/OpenGalaxy-x86_64.AppImage dist/OpenGalaxy-x86_64.AppImage.sha256 .
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" opengalaxy-linux-x86_64.tar.gz opengalaxy-linux-x86_64.tar.gz.sha256 \
-            --title "OpenGalaxy $GITHUB_REF_NAME" --generate-notes
+          gh release create "$GITHUB_REF_NAME" \
+            OpenGalaxy-x86_64.AppImage OpenGalaxy-x86_64.AppImage.sha256 \
+            opengalaxy-linux-x86_64.tar.gz opengalaxy-linux-x86_64.tar.gz.sha256 \
+            --title "OpenGalaxy $GITHUB_REF_NAME" --notes-file packaging/release-notes.md

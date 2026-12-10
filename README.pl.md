@@ -39,6 +39,21 @@ Zrzuty pokazują angielską wersję interfejsu; po polsku wygląda tak samo.
   </tr>
 </table>
 
+## Pobieranie
+
+Najnowsza wersja jest w [Releases](https://github.com/homoklikus/OpenGalaxy/releases):
+
+- **AppImage (wersja przenośna)** – `chmod +x OpenGalaxy-x86_64.AppImage` i uruchom. W środku jest też narzędzie
+  wiersza poleceń: `./OpenGalaxy-x86_64.AppImage og --help`. Wszystko, co zapisuje AppImage, zostaje w katalogu,
+  w którym leży plik: `config/`, `cache/`, `data/` (prefiksy Wine), `Games/` (domyślny katalog gier)
+  i `Installers/`, więc najlepiej trzymać go w osobnym folderze. Do menu aplikacji dodaje się tylko po
+  uruchomieniu z `--integracja`.
+- **tar.gz** – programy `opengalaxy` i `og` do zwykłej instalacji w standardowych katalogach XDG.
+  Pusty plik `portable` obok nich włącza ten sam przenośny układ katalogów.
+
+Wymaga glibc 2.35 lub nowszej (Ubuntu 22.04, Debian 12, Fedora 36 i nowsze) oraz fontconfig; gry na Windows
+potrzebują Wine lub Protona.
+
 ## Możliwości
 
 - **Konto**: logowanie na stronie GOG (OpenGalaxy nigdy nie widzi hasła), odświeżanie tokenów, tryb offline.

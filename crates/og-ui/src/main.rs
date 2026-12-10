@@ -1002,7 +1002,7 @@ fn ustaw_autostart(wlacz: bool) -> Result<()> {
     let plik = kat.join("opengalaxy.desktop");
     if wlacz {
         std::fs::create_dir_all(&kat)?;
-        let exe = std::env::current_exe()?;
+        let exe = sciezki::plik_programu().ok_or_else(|| anyhow::anyhow!("no executable path"))?;
         std::fs::write(
             &plik,
             format!(
@@ -1627,7 +1627,7 @@ fn zainstaluj_integracje_pulpitu() -> Result<()> {
             std::fs::write(&plik, png)?;
         }
     }
-    let exe = std::env::current_exe()?;
+    let exe = sciezki::plik_programu().ok_or_else(|| anyhow::anyhow!("no executable path"))?;
     let wpis = format!(
         "[Desktop Entry]\nType=Application\nName=OpenGalaxy\nGenericName=GOG client\nComment=GOG client for Linux\nComment[pl]=Klient GOG dla Linuksa\nExec=\"{}\"\nIcon=opengalaxy\nTerminal=false\nCategories=Game;\nStartupWMClass=opengalaxy\n",
         exe.display()
@@ -1700,10 +1700,14 @@ fn main() -> Result<()> {
     let zrzut = zrzut::z_otoczenia();
     if zrzut.is_none() {
         let _ = slint::set_xdg_app_id("opengalaxy");
-        if let Err(e) = zainstaluj_integracje_pulpitu() {
-            eprintln!("desktop integration: {e:#}");
+        // wersja przenośna niczego nie zapisuje poza swoim katalogiem, chyba że poproszono o --integracja
+        let integracja = std::env::args().any(|a| a == "--integracja");
+        if sciezki::katalog_przenosny().is_none() || integracja {
+            if let Err(e) = zainstaluj_integracje_pulpitu() {
+                eprintln!("desktop integration: {e:#}");
+            }
         }
-        if std::env::args().any(|a| a == "--integracja") {
+        if integracja {
             // tylko ikona i wpis w menu aplikacji
             return Ok(());
         }

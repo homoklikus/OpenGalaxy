@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OpenGalaxy
+GenericName=GOG client
+Comment=GOG client for Linux
+Comment[pl]=Klient GOG dla Linuksa
+Exec=opengalaxy
+Icon=opengalaxy
+Terminal=false
+Categories=Game;
+StartupWMClass=opengalaxy

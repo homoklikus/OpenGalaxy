@@ -36,6 +36,20 @@ Polish version: [README.pl.md](README.pl.md).
   </tr>
 </table>
 
+## Download
+
+Get the latest build from [Releases](https://github.com/homoklikus/OpenGalaxy/releases):
+
+- **AppImage (portable)** – `chmod +x OpenGalaxy-x86_64.AppImage` and run it. The command-line tool is inside too:
+  `./OpenGalaxy-x86_64.AppImage og --help`. Everything the AppImage writes stays in the folder it lives in:
+  `config/`, `cache/`, `data/` (Wine prefixes), `Games/` (default install folder) and `Installers/`, so keep it
+  in a folder of its own. It only adds itself to the application menu when started with `--integracja`.
+- **tar.gz** – the `opengalaxy` and `og` programs for a regular installation using the usual XDG folders.
+  An empty file named `portable` next to them switches to the same portable layout.
+
+Requires glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) and fontconfig; Windows games need
+Wine or Proton.
+
 ## Features
 
 - **Account**: sign in on GOG's own login page (OpenGalaxy never sees your password), token refresh, offline mode.

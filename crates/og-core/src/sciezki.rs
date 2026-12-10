@@ -1,6 +1,12 @@
-//! Katalogi danych OpenGalaxy (XDG).
+//! Katalogi danych OpenGalaxy.
+//!
+//! Zwykle według XDG (`~/.config/opengalaxy`, `~/.cache/opengalaxy`, `~/.local/share/opengalaxy`,
+//! gry w `~/Games/OpenGalaxy`). W wersji przenośnej wszystko trafia do katalogu programu:
+//! obok pliku AppImage (zmienna `APPIMAGE`) albo obok programu, gdy leży tam plik `portable`.
+//! Układ: `config/`, `cache/`, `data/`, `Games/`, `Installers/`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result};
 
@@ -8,19 +14,70 @@ fn katalogi() -> Result<directories::ProjectDirs> {
     directories::ProjectDirs::from("", "", "opengalaxy").context("nie można ustalić katalogu domowego")
 }
 
-/// `~/.config/opengalaxy`
+/// Plik, który uruchamia użytkownik: AppImage (gdy działamy z niego) albo bieżący program.
+pub fn plik_programu() -> Option<PathBuf> {
+    match std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file()) {
+        Some(p) => Some(p),
+        None => std::env::current_exe().ok(),
+    }
+}
+
+/// Czy działamy z pliku AppImage.
+pub fn z_appimage() -> bool {
+    std::env::var_os("APPIMAGE").map(PathBuf::from).is_some_and(|p| p.is_file())
+}
+
+fn wykryj_przenosny() -> Option<PathBuf> {
+    if z_appimage() {
+        return plik_programu()?.parent().map(Path::to_path_buf);
+    }
+    let kat = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    kat.join("portable").is_file().then_some(kat)
+}
+
+/// Katalog wersji przenośnej (z plikiem AppImage albo z plikiem `portable`), jeśli nią jesteśmy.
+pub fn katalog_przenosny() -> Option<&'static Path> {
+    static K: OnceLock<Option<PathBuf>> = OnceLock::new();
+    K.get_or_init(wykryj_przenosny).as_deref()
+}
+
+fn wybierz(przenosny: &str, xdg: impl FnOnce(&directories::ProjectDirs) -> &Path) -> Result<PathBuf> {
+    match katalog_przenosny() {
+        Some(k) => Ok(k.join(przenosny)),
+        None => Ok(xdg(&katalogi()?).to_path_buf()),
+    }
+}
+
+/// `~/.config/opengalaxy` (przenośnie: `<katalog>/config`)
 pub fn konfiguracja() -> Result<PathBuf> {
-    Ok(katalogi()?.config_dir().to_path_buf())
+    wybierz("config", |d| d.config_dir())
 }
 
-/// `~/.cache/opengalaxy`
+/// `~/.cache/opengalaxy` (przenośnie: `<katalog>/cache`)
 pub fn pamiec_podreczna() -> Result<PathBuf> {
-    Ok(katalogi()?.cache_dir().to_path_buf())
+    wybierz("cache", |d| d.cache_dir())
 }
 
-/// `~/.local/share/opengalaxy` (prefiksy, sesje gry)
+/// `~/.local/share/opengalaxy` – prefiksy, sesje gry (przenośnie: `<katalog>/data`)
 pub fn dane() -> Result<PathBuf> {
-    Ok(katalogi()?.data_dir().to_path_buf())
+    wybierz("data", |d| d.data_dir())
+}
+
+/// Domyślny katalog gier: `~/Games/OpenGalaxy` (przenośnie: `<katalog>/Games`).
+pub fn katalog_gier() -> Result<PathBuf> {
+    if let Some(k) = katalog_przenosny() {
+        return Ok(k.join("Games"));
+    }
+    let dom = directories::BaseDirs::new().context("brak katalogu domowego")?.home_dir().to_path_buf();
+    Ok(dom.join("Games").join("OpenGalaxy"))
+}
+
+/// Domyślny katalog instalatorów offline: `~/Games/OpenGalaxy/Installers` (przenośnie: `<katalog>/Installers`).
+pub fn katalog_instalatorow() -> Result<PathBuf> {
+    if let Some(k) = katalog_przenosny() {
+        return Ok(k.join("Installers"));
+    }
+    Ok(katalog_gier()?.join("Installers"))
 }
 
 /// Plik z tokenami konta (prawa 0600).

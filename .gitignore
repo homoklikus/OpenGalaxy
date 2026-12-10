@@ -26,3 +26,4 @@ lab/zrzuty/
 lab/frida/*.config
 docs/ui/*.png
 docs/ui/*.html
+/dist/

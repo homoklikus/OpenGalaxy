@@ -1324,7 +1324,6 @@ pub fn odinstaluj(gra: &crate::uruchamianie::Zainstalowana, wszystko: bool) -> R
     Ok((usuniete, zostalo))
 }
 
-/// Domyślny katalog gier OpenGalaxy: `~/Games/OpenGalaxy`.
 /// Ustawia limit prędkości według ustawień (z harmonogramem godzinowym) i co minutę go odświeża.
 /// Wywołać raz, wewnątrz środowiska tokio.
 pub fn stosuj_limit_z_ustawien() {
@@ -1338,14 +1337,14 @@ pub fn stosuj_limit_z_ustawien() {
     });
 }
 
-/// Domyślny katalog bazowy instalatorów offline (`~/Games/OpenGalaxy/Installers`).
+/// Domyślny katalog bazowy instalatorów offline (zob. [`crate::sciezki::katalog_instalatorow`]).
 pub fn katalog_instalatorow() -> Result<PathBuf> {
-    Ok(katalog_domyslny()?.join("Installers"))
+    crate::sciezki::katalog_instalatorow()
 }
 
+/// Domyślny katalog gier (zob. [`crate::sciezki::katalog_gier`]).
 pub fn katalog_domyslny() -> Result<PathBuf> {
-    let dom = directories::BaseDirs::new().context("brak katalogu domowego")?.home_dir().to_path_buf();
-    Ok(dom.join("Games").join("OpenGalaxy"))
+    crate::sciezki::katalog_gier()
 }
 
 #[cfg(test)]

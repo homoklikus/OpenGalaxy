@@ -1,0 +1,15 @@
+#!/bin/sh
+# OpenGalaxy AppImage entry point.
+#   ./OpenGalaxy-x86_64.AppImage            – graphical client
+#   ./OpenGalaxy-x86_64.AppImage og <cmd>   – command-line tool (og)
+# No LD_LIBRARY_PATH is set on purpose: games and Wine started from OpenGalaxy
+# must see the system libraries, not anything from inside the AppImage.
+HERE="$(dirname "$(readlink -f "$0")")"
+if [ "$1" = "og" ]; then
+    shift
+    exec "$HERE/usr/bin/og" "$@"
+fi
+case "$(basename "${ARGV0:-$0}")" in
+    og|og-*) exec "$HERE/usr/bin/og" "$@" ;;
+esac
+exec "$HERE/usr/bin/opengalaxy" "$@"
