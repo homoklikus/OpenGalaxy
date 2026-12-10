@@ -1978,6 +1978,68 @@ fn main() -> Result<()> {
     }
 
     // zasobnik: zamknięcie okna je chowa (gdy włączone i zasobnik działa)
+    // okno bez ramki systemowej: przeciąganie, przyciski i zmiana rozmiaru
+    {
+        use slint::winit_030::{WinitWindowAccessor, winit::window::ResizeDirection};
+        let o = okno.as_weak();
+        okno.on_okno_przeciagnij(move || {
+            if let Some(ok) = o.upgrade() {
+                ok.window().with_winit_window(|w| {
+                    let _ = w.drag_window();
+                });
+            }
+        });
+        let o = okno.as_weak();
+        okno.on_okno_minimalizuj(move || {
+            if let Some(ok) = o.upgrade() {
+                ok.window().set_minimized(true);
+            }
+        });
+        let o = okno.as_weak();
+        okno.on_okno_maksymalizuj(move || {
+            if let Some(ok) = o.upgrade() {
+                let m = !ok.window().is_maximized();
+                ok.window().set_maximized(m);
+                ok.set_zmaksymalizowane(m);
+            }
+        });
+        let o = okno.as_weak();
+        okno.on_okno_zamknij(move || {
+            if let Some(ok) = o.upgrade() {
+                ok.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+            }
+        });
+        let o = okno.as_weak();
+        okno.on_okno_rozmiar(move |k| {
+            let kierunek = match k {
+                0 => ResizeDirection::North,
+                1 => ResizeDirection::South,
+                2 => ResizeDirection::West,
+                3 => ResizeDirection::East,
+                4 => ResizeDirection::NorthWest,
+                5 => ResizeDirection::NorthEast,
+                6 => ResizeDirection::SouthWest,
+                _ => ResizeDirection::SouthEast,
+            };
+            if let Some(ok) = o.upgrade() {
+                ok.window().with_winit_window(|w| {
+                    let _ = w.drag_resize_window(kierunek);
+                });
+            }
+        });
+        // stan maksymalizacji może zmienić też system (np. skrót klawiszowy)
+        let o = okno.as_weak();
+        let zegar_okna = slint::Timer::default();
+        zegar_okna.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
+            if let Some(ok) = o.upgrade() {
+                let m = ok.window().is_maximized();
+                if ok.get_zmaksymalizowane() != m {
+                    ok.set_zmaksymalizowane(m);
+                }
+            }
+        });
+        std::mem::forget(zegar_okna);
+    }
     if let Some(z) = zrzut {
         // tryb zrzutu: bez zasobnika, po czasie strona/gra i render do PNG
         let o = okno.as_weak();

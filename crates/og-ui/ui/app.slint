@@ -1,6 +1,6 @@
 // OpenGalaxy – okno główne. Układ według makiet właściciela projektu (docs/ui).
 import { ScrollView, ComboBox, SpinBox, LineEdit } from "std-widgets.slint";
-import { Paleta, Ikony, Ikona, Przycisk, PrzyciskIkona, Nawigacja, Chip, Odznaka, Pole, Przelacznik, WierszPrzelacznika, Karta, Postep, Lista, Kreska } from "wspolne.slint";
+import { Paleta, Ikony, Ikona, Przycisk, PrzyciskIkona, Nawigacja, Chip, Odznaka, Pole, Przelacznik, WierszPrzelacznika, Karta, Postep, Lista, Kreska, PrzyciskiOkna, UchwytOkna } from "wspolne.slint";
 
 export struct GraKafel {
     id: string,
@@ -223,6 +223,11 @@ component EkranLogowania inherits Rectangle {
     callback offline();
     callback utworz-konto();
     in property <bool> jezyk-pl: true;
+    in property <bool> zmaksymalizowane;
+    callback okno-przeciagnij();
+    callback okno-minimalizuj();
+    callback okno-maksymalizuj();
+    callback okno-zamknij();
     property <bool> wpisywanie: false;
     background: Paleta.tlo;
     VerticalLayout {
@@ -231,14 +236,23 @@ component EkranLogowania inherits Rectangle {
         Rectangle {
             height: 72px;
             background: Paleta.tlo-gora;
+            UchwytOkna { przeciagnij => { root.okno-przeciagnij(); } maksymalizuj => { root.okno-maksymalizuj(); } }
             HorizontalLayout {
                 padding-left: 24px;
+                padding-right: 10px;
                 padding-top: 13px;
                 padding-bottom: 13px;
                 Image {
                     source: root.jezyk-pl ? Ikony.logo-napis-pl : Ikony.logo-napis-en;
                     image-fit: contain;
                     horizontal-alignment: left;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                PrzyciskiOkna {
+                    zmaksymalizowane: root.zmaksymalizowane;
+                    minimalizuj => { root.okno-minimalizuj(); }
+                    maksymalizuj => { root.okno-maksymalizuj(); }
+                    zamknij => { root.okno-zamknij(); }
                 }
             }
             Kreska { y: parent.height - 1px; width: parent.width; }
@@ -400,6 +414,13 @@ component EkranLogowania inherits Rectangle {
 
 export component Okno inherits Window {
     title: "OpenGalaxy";
+    no-frame: true;
+    in property <bool> zmaksymalizowane;
+    callback okno-przeciagnij();
+    callback okno-minimalizuj();
+    callback okno-maksymalizuj();
+    callback okno-zamknij();
+    callback okno-rozmiar(int);
     icon: Ikony.logo;
     preferred-width: 1586px;
     preferred-height: 992px;
@@ -569,6 +590,11 @@ export component Okno inherits Window {
         offline => { root.offline(); }
         utworz-konto => { root.utworz-konto(); }
         jezyk-pl: root.jezyk-pl;
+        zmaksymalizowane: root.zmaksymalizowane;
+        okno-przeciagnij => { root.okno-przeciagnij(); }
+        okno-minimalizuj => { root.okno-minimalizuj(); }
+        okno-maksymalizuj => { root.okno-maksymalizuj(); }
+        okno-zamknij => { root.okno-zamknij(); }
     }
 
     if root.zalogowany: FocusScope {
@@ -593,6 +619,7 @@ export component Okno inherits Window {
             width: 236px;
             background: Paleta.pasek;
             Rectangle { x: parent.width - 1px; width: 1px; background: Paleta.ramka; }
+            UchwytOkna { height: 90px; y: 0; przeciagnij => { root.okno-przeciagnij(); } maksymalizuj => { root.okno-maksymalizuj(); } }
             VerticalLayout {
                 padding: 10px;
                 padding-top: 14px;
@@ -662,9 +689,10 @@ export component Okno inherits Window {
                 height: 64px;
                 max-width: 100000px;
                 background: Paleta.tlo-gora;
+                UchwytOkna { przeciagnij => { root.okno-przeciagnij(); } maksymalizuj => { root.okno-maksymalizuj(); } }
                 HorizontalLayout {
                     padding-left: 20px;
-                    padding-right: 20px;
+                    padding-right: 8px;
                     padding-top: 12px;
                     padding-bottom: 10px;
                     spacing: 6px;
@@ -794,6 +822,13 @@ export component Okno inherits Window {
                                 }
                             }
                         }
+                    }
+                    Rectangle { width: 10px; }
+                    PrzyciskiOkna {
+                        zmaksymalizowane: root.zmaksymalizowane;
+                        minimalizuj => { root.okno-minimalizuj(); }
+                        maksymalizuj => { root.okno-maksymalizuj(); }
+                        zamknij => { root.okno-zamknij(); }
                     }
                 }
             }
@@ -2150,6 +2185,29 @@ Rectangle { horizontal-stretch: 1; }
             }
         }
       }
+    }
+
+    // ---------------- krawędzie do zmiany rozmiaru (okno bez ramki)
+    if !root.zmaksymalizowane: Rectangle {
+        property <length> k: 5px;
+        for e[i] in [
+            { x: 0, y: 0, w: 1, h: 0, d: 0 }, { x: 0, y: 1, w: 1, h: 0, d: 1 },
+            { x: 0, y: 0, w: 0, h: 1, d: 2 }, { x: 1, y: 0, w: 0, h: 1, d: 3 }
+        ]: TouchArea {
+            x: e.x == 1 ? root.width - parent.k : 0;
+            y: e.y == 1 ? root.height - parent.k : 0;
+            width: e.w == 1 ? root.width : parent.k;
+            height: e.h == 1 ? root.height : parent.k;
+            mouse-cursor: e.d < 2 ? MouseCursor.ns-resize : MouseCursor.ew-resize;
+            pointer-event(ev) => { if ev.kind == PointerEventKind.down { root.okno-rozmiar(e.d); } }
+        }
+        for r[i] in [{ x: 0, y: 0, d: 4 }, { x: 1, y: 0, d: 5 }, { x: 0, y: 1, d: 6 }, { x: 1, y: 1, d: 7 }]: TouchArea {
+            x: r.x == 1 ? root.width - 12px : 0;
+            y: r.y == 1 ? root.height - 12px : 0;
+            width: 12px; height: 12px;
+            mouse-cursor: (r.d == 4 || r.d == 7) ? MouseCursor.nwse-resize : MouseCursor.nesw-resize;
+            pointer-event(ev) => { if ev.kind == PointerEventKind.down { root.okno-rozmiar(r.d); } }
+        }
     }
 
     // ---------------- okno instalacji

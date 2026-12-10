@@ -18,7 +18,7 @@ md5.workspace = true
 reqwest.workspace = true
 futures.workspace = true
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
-slint = { version = "1", features = ["renderer-software", "software-renderer-systemfonts"] }
+slint = { version = "~1.19", features = ["renderer-software", "software-renderer-systemfonts", "unstable-winit-030"] }
 png = "0.17"
 chrono.workspace = true
 

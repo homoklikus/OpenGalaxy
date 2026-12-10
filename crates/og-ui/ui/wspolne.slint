@@ -83,6 +83,9 @@ export global Ikony {
     out property <image> cechy-swiat: @image-url("ikony/cechy-swiat.svg");
     out property <image> cechy-historia: @image-url("ikony/cechy-historia.svg");
     out property <image> cechy-ustawienia: @image-url("ikony/cechy-ustawienia.svg");
+    out property <image> minimalizuj: @image-url("ikony/minimalizuj.svg");
+    out property <image> maksymalizuj: @image-url("ikony/maksymalizuj.svg");
+    out property <image> przywroc: @image-url("ikony/przywroc.svg");
     out property <image> gwiazda: @image-url("ikony/gwiazdki.svg");
 }
 
@@ -408,4 +411,42 @@ export component Lista inherits ComboBox {
 export component Kreska inherits Rectangle {
     height: 1px;
     background: Paleta.ramka;
+}
+
+/// Przyciski okna bez ramki systemowej: minimalizuj, maksymalizuj/przywróć, zamknij.
+export component PrzyciskiOkna inherits HorizontalLayout {
+    in property <bool> zmaksymalizowane;
+    callback minimalizuj();
+    callback maksymalizuj();
+    callback zamknij();
+    spacing: 2px;
+    for p[i] in [
+        { ik: Ikony.minimalizuj },
+        { ik: zmaksymalizowane ? Ikony.przywroc : Ikony.maksymalizuj },
+        { ik: Ikony.x }
+    ]: Rectangle {
+        width: 46px;
+        border-radius: 6px;
+        background: d.has-hover ? (i == 2 ? #c8413a : Paleta.przycisk-hover) : transparent;
+        Ikona { source: p.ik; width: i == 1 ? 17px : 20px; height: self.width; }
+        d := TouchArea {
+            clicked => {
+                if i == 0 { root.minimalizuj(); }
+                if i == 1 { root.maksymalizuj(); }
+                if i == 2 { root.zamknij(); }
+            }
+        }
+    }
+}
+
+/// Obszar do przeciągania okna (podwójne kliknięcie maksymalizuje).
+export component UchwytOkna inherits TouchArea {
+    callback przeciagnij();
+    callback maksymalizuj();
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            root.przeciagnij();
+        }
+    }
+    double-clicked => { root.maksymalizuj(); }
 }
