@@ -38,6 +38,8 @@ pub struct UstawieniaOgolne {
     pub czas_gry: Option<bool>,
     /// Synchronizować zapisy w chmurze GOG przed grą i po niej. Domyślnie włączone.
     pub chmura: Option<bool>,
+    /// Usługa SDK dla gier (osiągnięcia, statystyki) na porcie 9977. Domyślnie włączona.
+    pub sdk: Option<bool>,
 }
 
 impl UstawieniaOgolne {
@@ -53,6 +55,9 @@ impl UstawieniaOgolne {
         std::fs::create_dir_all(&k)?;
         std::fs::write(k.join("ustawienia.json"), serde_json::to_vec_pretty(self)?)?;
         Ok(())
+    }
+    pub fn sdk(&self) -> bool {
+        self.sdk.unwrap_or(true)
     }
     pub fn chmura(&self) -> bool {
         self.chmura.unwrap_or(true)

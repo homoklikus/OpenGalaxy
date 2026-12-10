@@ -493,44 +493,8 @@ pub fn zaplanuj(
                 None => exe.parent().unwrap_or(&gra.katalog).to_path_buf(),
             };
             let argumenty = podziel_argumenty(t.arguments.as_deref().unwrap_or(""));
-            let r = match &ust.runner {
-                Some(n) => runner_po_nazwie(runnery, n)?,
-                None => runner_domyslny(runnery).context("nie znaleziono Wine ani Protona – zainstaluj wine albo GE-Proton")?,
-            };
-            let pref = katalog_prefiksu(id)?;
-            fs::create_dir_all(&pref)?;
-            srodowisko.push(("WINEDEBUG".into(), "-all".into()));
-            // jak w Lutrisie: bez skrótów w menu systemu tworzonych przez Wine
-            srodowisko.push(("WINEDLLOVERRIDES".into(), "winemenubuilder.exe=d".into()));
-            let (program, mut args) = match r.rodzaj {
-                Rodzaj::Wine => {
-                    srodowisko.push(("WINEPREFIX".into(), pref.to_string_lossy().into()));
-                    (r.plik.clone(), vec![exe.to_string_lossy().to_string()])
-                }
-                Rodzaj::Proton => {
-                    let steam = dom().join(".local/share/Steam");
-                    srodowisko.push(("STEAM_COMPAT_DATA_PATH".into(), pref.to_string_lossy().into()));
-                    srodowisko.push((
-                        "STEAM_COMPAT_CLIENT_INSTALL_PATH".into(),
-                        if steam.is_dir() { steam } else { pref.clone() }.to_string_lossy().into(),
-                    ));
-                    srodowisko.push(("STEAM_COMPAT_INSTALL_PATH".into(), gra.katalog.to_string_lossy().into()));
-                    srodowisko.push(("SteamAppId".into(), "0".into()));
-                    srodowisko.push(("SteamGameId".into(), "0".into()));
-                    srodowisko.push(("STORE".into(), "gog".into()));
-                    srodowisko.push(("UMU_ID".into(), "umu-0".into()));
-                    (r.plik.clone(), vec!["waitforexitandrun".into(), exe.to_string_lossy().to_string()])
-                }
-                Rodzaj::Umu => {
-                    srodowisko.push(("WINEPREFIX".into(), pref.join("pfx").to_string_lossy().into()));
-                    srodowisko.push(("GAMEID".into(), "umu-0".into()));
-                    srodowisko.push(("STORE".into(), "gog".into()));
-                    if let Some(p) = runner_domyslny(&runnery.iter().filter(|x| x.rodzaj == Rodzaj::Proton).cloned().collect::<Vec<_>>()) {
-                        srodowisko.push(("PROTONPATH".into(), p.plik.parent().unwrap().to_string_lossy().into()));
-                    }
-                    (r.plik.clone(), vec![exe.to_string_lossy().to_string()])
-                }
-            };
+            let (r, program, mut args, env) = przez_runner(gra, ust, runnery, &exe.to_string_lossy(), true)?;
+            srodowisko.extend(env);
             args.extend(argumenty);
             PlanUruchomienia {
                 opis: format!("{} „{}” przez {} ({})", info.name, t.name, r.nazwa, r.zrodlo),
@@ -544,6 +508,111 @@ pub fn zaplanuj(
         inny => bail!("wersji „{inny}” nie da się uruchomić na Linuksie – zainstaluj wersję linux albo windows"),
     };
     Ok(dopisz_ustawienia(plan, ust))
+}
+
+/// Runner i środowisko prefiksu gry Windows; `cel` – plik .exe (ścieżka uniksowa) albo polecenie Wine (`sc`, `reg`).
+/// `czekaj` – Proton `waitforexitandrun` (gra) zamiast `run` (polecenia pomocnicze).
+fn przez_runner<'a>(
+    gra: &Zainstalowana,
+    ust: &Ustawienia,
+    runnery: &'a [Runner],
+    cel: &str,
+    czekaj: bool,
+) -> Result<(&'a Runner, PathBuf, Vec<String>, Vec<(String, String)>)> {
+    let id = &gra.znacznik.product_id;
+    let r = match &ust.runner {
+        Some(n) => runner_po_nazwie(runnery, n)?,
+        None => runner_domyslny(runnery).context("nie znaleziono Wine ani Protona – zainstaluj wine albo GE-Proton")?,
+    };
+    let pref = katalog_prefiksu(id)?;
+    fs::create_dir_all(&pref)?;
+    let mut srodowisko: Vec<(String, String)> = vec![
+        ("WINEDEBUG".into(), "-all".into()),
+        // jak w Lutrisie: bez skrótów w menu systemu tworzonych przez Wine
+        ("WINEDLLOVERRIDES".into(), "winemenubuilder.exe=d".into()),
+    ];
+    let args = match r.rodzaj {
+        Rodzaj::Wine => {
+            srodowisko.push(("WINEPREFIX".into(), pref.to_string_lossy().into()));
+            vec![cel.to_string()]
+        }
+        Rodzaj::Proton => {
+            let steam = dom().join(".local/share/Steam");
+            srodowisko.push(("STEAM_COMPAT_DATA_PATH".into(), pref.to_string_lossy().into()));
+            srodowisko.push((
+                "STEAM_COMPAT_CLIENT_INSTALL_PATH".into(),
+                if steam.is_dir() { steam } else { pref.clone() }.to_string_lossy().into(),
+            ));
+            srodowisko.push(("STEAM_COMPAT_INSTALL_PATH".into(), gra.katalog.to_string_lossy().into()));
+            srodowisko.push(("SteamAppId".into(), "0".into()));
+            srodowisko.push(("SteamGameId".into(), "0".into()));
+            srodowisko.push(("STORE".into(), "gog".into()));
+            srodowisko.push(("UMU_ID".into(), "umu-0".into()));
+            vec![if czekaj { "waitforexitandrun" } else { "run" }.into(), cel.to_string()]
+        }
+        Rodzaj::Umu => {
+            srodowisko.push(("WINEPREFIX".into(), pref.join("pfx").to_string_lossy().into()));
+            srodowisko.push(("GAMEID".into(), "umu-0".into()));
+            srodowisko.push(("STORE".into(), "gog".into()));
+            if let Some(p) = runner_domyslny(&runnery.iter().filter(|x| x.rodzaj == Rodzaj::Proton).cloned().collect::<Vec<_>>()) {
+                srodowisko.push(("PROTONPATH".into(), p.plik.parent().unwrap().to_string_lossy().into()));
+            }
+            vec![cel.to_string()]
+        }
+    };
+    Ok((r, r.plik.clone(), args, srodowisko))
+}
+
+/// `drive_c` prefiksu gry (Proton i umu trzymają prefiks w `pfx/`).
+pub fn drive_c(id: &str) -> Result<PathBuf> {
+    let pref = katalog_prefiksu(id)?;
+    Ok([pref.join("pfx/drive_c"), pref.join("drive_c")].into_iter().find(|p| p.is_dir()).unwrap_or(pref.join("pfx/drive_c")))
+}
+
+/// Uruchamia polecenie Wine w prefiksie gry tym samym runnerem co grę i czeka na koniec.
+pub fn w_prefiksie(gra: &Zainstalowana, ust: &Ustawienia, runnery: &[Runner], polecenie: &[&str]) -> Result<std::process::ExitStatus> {
+    let (_, program, mut args, env) = przez_runner(gra, ust, runnery, polecenie[0], false)?;
+    args.extend(polecenie[1..].iter().map(|s| s.to_string()));
+    let mut c = Command::new(program);
+    c.args(args).current_dir(&gra.katalog).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    for (k, v) in env {
+        c.env(k, v);
+    }
+    Ok(c.status()?)
+}
+
+/// Atrapa usługi GalaxyCommunication (tools/galaxy-service): SDK w grze musi móc ją uruchomić.
+const USLUGA_EXE: &[u8] = include_bytes!("../../../tools/galaxy-service/GalaxyCommunication.exe");
+pub const KATALOG_PEER_WINDOWS: &str = r"C:\ProgramData\GOG.com\Galaxy\redists\peer";
+
+/// Przygotowuje prefiks gry dla SDK GOG Galaxy: rejestruje usługę GalaxyCommunication (atrapa – właściwą
+/// usługę udaje `og` na porcie 9977) i kopiuje GalaxyPeer do `C:\ProgramData\GOG.com\Galaxy\redists`, jak Galaxy.
+pub fn przygotuj_sdk(gra: &Zainstalowana, ust: &Ustawienia, runnery: &[Runner], peer: &Path) -> Result<()> {
+    let id = &gra.znacznik.product_id;
+    let znacznik = katalog_prefiksu(id)?.join(".opengalaxy-sdk");
+    let exe_win = r"C:\ProgramData\GOG.com\Galaxy\redists\GalaxyCommunication.exe";
+    if !znacznik.is_file() || !drive_c(id)?.is_dir() {
+        // pierwsze polecenie tworzy też prefiks
+        w_prefiksie(gra, ust, runnery, &["sc", "create", "GalaxyCommunication", "binpath=", exe_win])?;
+    }
+    let redists = drive_c(id)?.join("ProgramData/GOG.com/Galaxy/redists");
+    fs::create_dir_all(&redists)?;
+    let cel = redists.join("GalaxyCommunication.exe");
+    if fs::read(&cel).ok().as_deref() != Some(USLUGA_EXE) {
+        fs::write(&cel, USLUGA_EXE)?;
+    }
+    for e in fs::read_dir(peer)?.flatten().filter(|e| e.path().is_dir()) {
+        let do_kat = redists.join("peer").join(e.file_name());
+        fs::create_dir_all(&do_kat)?;
+        for p in fs::read_dir(e.path())?.flatten() {
+            let d = do_kat.join(p.file_name());
+            if fs::metadata(&d).map(|m| m.len()).ok() != fs::metadata(p.path()).map(|m| m.len()).ok() {
+                fs::copy(p.path(), d)?;
+            }
+        }
+    }
+    fs::write(znacznik, b"1")?;
+    Ok(())
 }
 
 fn dopisz_ustawienia(mut plan: PlanUruchomienia, ust: &Ustawienia) -> PlanUruchomienia {

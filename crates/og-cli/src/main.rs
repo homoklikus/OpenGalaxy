@@ -96,6 +96,11 @@ enum Polecenie {
         #[arg(long)]
         sucho: bool,
     },
+    /// Osiągnięcia gry (zdobyte i do zdobycia).
+    Osiagniecia {
+        /// Id produktu, klucz albo fragment tytułu.
+        gra: String,
+    },
     /// Ustawienia prywatności: obecność („gra w…” u znajomych) i zgłaszanie czasu gry.
     Prywatnosc {
         /// Pokazywać znajomym, w co grasz: tak | nie.
@@ -149,6 +154,7 @@ async fn main() -> Result<()> {
             graj(&gra, system.as_deref(), runner, dosbox, zadanie.as_deref(), gamemode, mangohud, zapamietaj, sucho).await
         }
         Polecenie::Prywatnosc { obecnosc, czas_gry, chmura } => prywatnosc(obecnosc, czas_gry, chmura),
+        Polecenie::Osiagniecia { gra } => osiagniecia(&gra).await,
         Polecenie::Chmura { gra, pobierz, wyslij, sucho } => {
             use og_core::chmura::Tryb;
             let tryb = if pobierz { Tryb::TylkoPobierz } else if wyslij { Tryb::TylkoWyslij } else { Tryb::Obie };
@@ -471,6 +477,11 @@ async fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: O
             }
         }
     }
+    if g.znacznik.system == "windows" && og.sdk() {
+        if let Some(k) = &k {
+            uruchom_sdk(k, &g, &ust, &r).await;
+        }
+    }
     let s = tokio::task::block_in_place(|| u::uruchom(&plan, &id))?;
     if og.obecnosc {
         if let Some(k) = &k {
@@ -578,6 +589,66 @@ async fn synchronizuj_chmure(
     }
     for p in &r.pominiete_lokalizacje {
         println!("  pominięto lokalizację {p}");
+    }
+    Ok(())
+}
+
+/// Usługa SDK (port 9977) w tle na czas gry: osiągnięcia i statystyki jak w GOG Galaxy.
+async fn uruchom_sdk(
+    k: &Klient,
+    g: &og_core::uruchamianie::Zainstalowana,
+    ust: &og_core::uruchamianie::Ustawienia,
+    runnery: &[og_core::uruchamianie::Runner],
+) {
+    use og_core::{peer, sdk, uruchamianie as u};
+    let kat = match peer::zapewnij(k.http()).await {
+        Ok((kat, _)) => kat,
+        Err(e) => {
+            eprintln!("SDK: nie ma bibliotek GalaxyPeer ({e:#}) – osiągnięcia nie zadziałają.");
+            return;
+        }
+    };
+    if let Err(e) = tokio::task::block_in_place(|| u::przygotuj_sdk(g, ust, runnery, &kat)) {
+        eprintln!("SDK: przygotowanie prefiksu: {e:#}");
+        return;
+    }
+    let Ok(klient) = Klient::z_dysku() else { return };
+    let (u, mut rx) = sdk::Usluga::nowa(std::sync::Arc::new(klient), u::KATALOG_PEER_WINDOWS.to_string());
+    tokio::spawn(async move {
+        if let Err(e) = u.sluchaj().await {
+            eprintln!("SDK: {e:#}");
+        }
+    });
+    tokio::spawn(async move {
+        while let Some(z) = rx.recv().await {
+            match z {
+                sdk::Zdarzenie::Polaczono { client_id, .. } => println!("SDK: gra połączona (klient {client_id})."),
+                sdk::Zdarzenie::Osiagniecie { nazwa, opis } => println!("🏆 Osiągnięcie: {nazwa} – {opis}"),
+                sdk::Zdarzenie::Blad(e) => eprintln!("SDK: {e}"),
+            }
+        }
+    });
+}
+
+async fn osiagniecia(gra: &str) -> Result<()> {
+    use og_core::instalacja::{self, System};
+    let k = Klient::z_dysku()?;
+    let (id, _) = id_gry(&k, gra).await?;
+    let (cid, _) = instalacja::dane_klienta(&k, &id, System::Windows, None).await?;
+    let uid = k.tokeny().await?.user_id;
+    let v: Value = k.get_json(&format!("{}/clients/{cid}/users/{uid}/achievements", stale::GAMEPLAY)).await?;
+    let lista = v["items"].as_array().cloned().unwrap_or_default();
+    let zdobyte = lista.iter().filter(|a| a["date_unlocked"].is_string()).count();
+    println!("Osiągnięcia: {zdobyte}/{}", lista.len());
+    for a in &lista {
+        let data = a["date_unlocked"].as_str().map(|d| d.get(..10).unwrap_or(d).to_string());
+        println!(
+            "  {} {:<40} {:>5.1}%  {}",
+            if data.is_some() { "✔" } else { "·" },
+            a["name"].as_str().unwrap_or("?"),
+            a["rarity"].as_f64().unwrap_or(0.0),
+            data.unwrap_or_else(|| a["description"].as_str().unwrap_or("").to_string())
+        );
     }
     Ok(())
 }

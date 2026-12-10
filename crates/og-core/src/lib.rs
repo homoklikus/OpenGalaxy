@@ -9,6 +9,8 @@ pub mod gameplay;
 pub mod http;
 pub mod instalacja;
 pub mod konto;
+pub mod peer;
+pub mod sdk;
 pub mod sciezki;
 pub mod stale;
 pub mod uruchamianie;

@@ -149,3 +149,22 @@ Kolejność (GalaxyClient przez GnuTLS; wszystkie z X-Instance/X-Visit, część
   Galaxy synchronizuje przed startem gry i po jej zamknięciu (GalaxyCommunication), pobierając pliki, gdy chmura jest nowsza.
 - **Weryfikacja OpenGalaxy**: plik wysłany przez Galaxy pobrany przez `og chmura` (treść i czas), dwa pliki wysłane przez `og chmura`
   pobrane przez GOG Galaxy (treść i czas); Etag zgodny bajt w bajt (flate2 z zlib-rs). Pliki testowe usunięte z chmury.
+
+## 9. SDK gier ↔ usługa komunikacyjna (TCP 127.0.0.1:9977) (nagrane: Prison Architect ↔ GOG Galaxy, 2026-12-10)
+- **Ściana**: GalaxyCommunication.exe zbudowany z protobuf-lite – bez deskryptorów, tylko tablice nazw enumów. Źródło zewnętrzne:
+  `proto/gog_protocols` (Yepoleb, CC0). Nazwy typów zgodne z tablicami w GalaxyCommunication.exe 2.1.1.90, układ pól zgodny z nagraniem
+  (`lab/frida/sdk_9977.js` – podsłuch libc sendmsg/recvmsg w procesie Wine, `analysis/tools/sdk_dekoder.py`).
+- **Ramka**: `u16 BE` rozmiar nagłówka, `gog.protocols.pb.Header{sort, type, size, oseq; rozszerzenia rseq=100, code=101, description=102}`, treść.
+  Sort 1 = communication_service, 2 = webbroker (tematy), 3/6/7 = nakładka. Odpowiedź: ten sam sort, `type+1`, `rseq = oseq` żądania.
+- **Przebieg w Galaxy**: LIBRARY_INFO (odp. `C:\ProgramData\GOG.com\Galaxy\redists\peer\msvc-18`, UPDATE_COMPLETE) → AUTH_INFO
+  (gra podaje client_id/client_secret/pid; usługa wymienia refresh_token użytkownika na token gry i oddaje nowy refresh_token, user_id
+  = id konta z bajtem typu 0x02 na górze, nazwę użytkownika) → SUBSCRIBE_TOPIC friends/presence/chat (sort 2) → GET_USER_STATS → GET_USER_ACHIEVEMENTS.
+  REST w tle: `GET gameplay.gog.com/clients/{client_id}/users/{uid}/achievements` i `/stats` z tokenem gry.
+- **Usługa Windows**: Galaxy.dll najpierw uruchamia usługę `GalaxyCommunication` przez menedżer usług; bez niej
+  „GalaxyRuntimeError - Could not start GalaxyService”. OpenGalaxy rejestruje w prefiksie gry atrapę (`tools/galaxy-service`), która tylko
+  zgłasza RUNNING; protokół obsługuje `og` po stronie Linuksa (loopback wspólny z Wine/Protonem).
+- **GalaxyPeer**: `cfg.gog.com/desktop-galaxy-peer/8/master/files-windows.json` → `{baseURI}/{resource}` (ZIP), do `redists\peer\msvc-*`.
+- **Odblokowanie** (z kodu comet, jeszcze nie nagrane na żywo): `POST …/achievements/{id}` `{"date_unlocked": ISO}`; czyszczenie: `date_unlocked: null`;
+  statystyka: `POST …/stats/{id}` `{"value": n}`; kasowanie wszystkich: `DELETE …/achievements`, `DELETE …/stats`.
+- **Weryfikacja OpenGalaxy**: Prison Architect pod GE-Protonem z `og graj` – ta sama sekwencja wiadomości co z GOG Galaxy,
+  GET_USER_ACHIEVEMENTS_RESPONSE 4943 B jak w nagraniu Galaxy; gra nie zgłasza już błędu GalaxyService.
