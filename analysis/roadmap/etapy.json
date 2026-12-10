@@ -44,10 +44,10 @@
   "tor": "Rozbiór GOG Galaxy",
   "nazwa": "Protokoły binarne",
   "zakres": "pusher, klient ↔ usługa, SDK",
-  "postep": 15,
+  "postep": 45,
   "stan": "w toku",
   "bramka": "Dekoder ramek pushera i IPC klient ↔ usługa; protokół SDK zgodny z grami",
-  "gdzie": "Nazwy typów wiadomości z tablic enumów; protobuf-lite bez schematów (ściana, plan: nagrania + Ghidra, zapas: comet)"
+  "gdzie": "Kanał SDK gra ↔ usługa (TCP 9977) nagrany i rozpisany: ramki, nagłówek z rozszerzeniami, przebieg LIBRARY_INFO/AUTH_INFO/stats/achievements; definicje z gog_protocols (CC0) zgodne z binariami. Brakuje: pushera (notifications), IPC klient ↔ usługa, nakładki."
  },
  {
   "etap": "R5",
@@ -64,10 +64,10 @@
   "tor": "Rozbiór GOG Galaxy",
   "nazwa": "Granie",
   "zakres": "start gry, czas gry, chmura, osiągnięcia",
-  "postep": 70,
+  "postep": 80,
   "stan": "w toku",
   "bramka": "Nagrane uruchomienie gry z SDK: osiągnięcia, czas gry, zapisy w chmurze",
-  "gdzie": "Nagrane: obecność, zgłoszenie sesji (przyrost w pełnych minutach), zapisy w chmurze (remote-config, token gry, lista, PUT gzip+Etag, GET, metadane kontenera). Brakuje: SDK gry ↔ Galaxy (osiągnięcia, statystyki), kasowania zapisów przez Galaxy."
+  "gdzie": "Nagrane: obecność, sesje (przyrost w pełnych minutach), zapisy w chmurze, SDK ↔ GalaxyCommunication (Prison Architect). Brakuje: nagrania odblokowania osiągnięcia i tablic wyników."
  },
  {
   "etap": "R7",
@@ -124,10 +124,10 @@
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Granie",
   "zakres": "start gry (Wine/Proton/DOSBox), czas gry, chmura, SDK",
-  "postep": 70,
+  "postep": 85,
   "stan": "w toku",
   "bramka": "Gra startuje, czas gry i zapisy w chmurze się synchronizują, osiągnięcia działają",
-  "gdzie": "og graj (fa68f9d, 3bdda94, ae0ac18): runnery jak w Lutrisie, GE-Proton domyślnie, prefiks per gra; czas gry doliczany na koncie; zapisy w chmurze w obie strony zgodne z GOG Galaxy (og chmura, synchronizacja przed i po grze, bez kasowania, konflikty jako kopie). Brakuje: osiągnięć/SDK, DOSBox dla wersji linux, lokalizacji macOS."
+  "gdzie": "og graj: runnery jak w Lutrisie, czas gry, zapisy w chmurze, usługa SDK na porcie 9977 (cb27cbd) – Prison Architect pod GE-Protonem łączy się z OpenGalaxy jak z GOG Galaxy (osiągnięcia, statystyki, token gry). Brakuje: potwierdzenia odblokowania osiągnięcia w grze, tablic wyników, DOSBox dla wersji linux."
  },
  {
   "etap": "I5",
@@ -147,6 +147,6 @@
   "postep": 0,
   "stan": "do zrobienia",
   "bramka": "Codzienne używanie bez oficjalnego klienta",
-  "gdzie": "Nie zaczęte"
+  "gdzie": "Wzór interfejsu od właściciela projektu w docs/ui (biblioteka z kafelkami, panel gry z czasem gry i chmurą). Nie zaczęte."
  }
 ]
