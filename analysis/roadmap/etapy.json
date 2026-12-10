@@ -144,9 +144,9 @@
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Interfejs",
   "zakres": "natywny interfejs użytkownika",
-  "postep": 80,
+  "postep": 90,
   "stan": "w toku",
   "bramka": "Codzienne używanie bez oficjalnego klienta",
-  "gdzie": "Interfejs Slint (./opengalaxy): logowanie, biblioteka, panel i strona gry (opis, zrzuty, DLC, dziennik zmian), kolejka pobierania z pauzą, kolejnością, anulowaniem i limitem prędkości (8fe882c), znajomi na żywo, ustawienia prywatności, aktualizacje z wydań GitHub; CI na GitHubie zielone. Brakuje: zasobnika systemowego, sklepu, czatu."
+  "gdzie": "Interfejs Slint (./opengalaxy) wg makiet właściciela: biblioteka (sortowanie, siatka/lista, filtry z licznikami, Aktualizacje), okno instalacji (system, język, katalog), panel i strona gry, kolejka pobierania z pauzą i limitem, znajomi na żywo, ustawienia, zasobnik systemowy (33ebaaa), aktualizacje z GitHub. Brakuje: sklepu i czatu."
  }
 ]

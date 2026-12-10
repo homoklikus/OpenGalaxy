@@ -15,7 +15,6 @@ analysis/api/probki*/
 
 # Rust
 target/
-
 # Binarki GOG (własność GOG, nie redystrybuujemy)
 GOG_Galaxy_2.0.exe
 installer/*.json
