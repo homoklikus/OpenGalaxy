@@ -419,7 +419,7 @@ export component PrzyciskiOkna inherits HorizontalLayout {
     callback minimalizuj();
     callback maksymalizuj();
     callback zamknij();
-    spacing: 2px;
+    spacing: 0px;
     for p[i] in [
         { ik: Ikony.minimalizuj },
         { ik: zmaksymalizowane ? Ikony.przywroc : Ikony.maksymalizuj },
@@ -440,11 +440,21 @@ export component PrzyciskiOkna inherits HorizontalLayout {
 }
 
 /// Obszar do przeciągania okna (podwójne kliknięcie maksymalizuje).
+/// Przeciąganie zaczyna się dopiero po ruchu wciśniętej myszy o kilka pikseli – samo kliknięcie
+/// nie oddaje wskaźnika menedżerowi okien, więc nie „zjada” kliknięć w pobliskie przyciski.
 export component UchwytOkna inherits TouchArea {
     callback przeciagnij();
     callback maksymalizuj();
+    property <bool> ciagnie: false;
     pointer-event(e) => {
         if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            self.ciagnie = false;
+        }
+    }
+    moved => {
+        if self.pressed && !self.ciagnie
+            && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+            self.ciagnie = true;
             root.przeciagnij();
         }
     }
