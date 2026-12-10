@@ -71,7 +71,8 @@ Wine or Proton.
 - **Installer backup**: a tab that keeps the offline installers of every game you own on your own disk (e.g. an
   external drive) – Windows, Linux and/or macOS, in your language, with owned DLC and extras (manuals, soundtracks).
   It shows which backups are missing or outdated, backs up the whole library in one queue, replaces older installer
-  versions only after the new ones are verified, and can re-check every file against GOG's MD5 checksums.
+  versions only after the new ones are verified, and can re-check every file against GOG's MD5 checksums. The backup
+  is for your own use: installers remain protected by copyright and GOG's user agreement, so please don't share them.
 - **Store**: GOG catalogue with prices in your currency, sales, bestsellers, new releases, genre filters and search;
   owned games are marked, wishlist can be edited; purchases are finished on gog.com in the browser.
 - **Chat** with friends: conversations, sending messages, unread counters, live updates.

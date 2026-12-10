@@ -86,29 +86,17 @@ msgstr "Zręcznościowe"
 msgid "Automatic game updates"
 msgstr "Automatyczne aktualizacje gier"
 
-msgid "Back up"
-msgstr "Kopiuj"
-
-msgid "Back up everything"
-msgstr "Kopiuj wszystkie"
-
-msgid "Backing up needs you to be signed in."
-msgstr "Kopiowanie wymaga zalogowania."
-
-msgid "Backing up…"
-msgstr "Kopiuję…"
+msgid "Backup disk"
+msgstr "Dysk kopii"
 
 msgid "Backup folder"
 msgstr "Katalog kopii"
 
-msgid "Backup of {} failed: {}"
-msgstr "Kopia {} nie powiodła się: {}"
-
 msgid "Backup of {} is intact ({} files, MD5 verified)."
 msgstr "Kopia {} jest cała ({} plików, MD5 zgodne)."
 
-msgid "Backup of {}: {} damaged or missing files – back it up again."
-msgstr "Kopia {}: {} uszkodzonych lub brakujących plików – skopiuj ponownie."
+msgid "Backup of {}: {} damaged or missing files – download it again."
+msgstr "Kopia {}: {} uszkodzonych lub brakujących plików – pobierz ją ponownie."
 
 msgid "Backup outdated"
 msgstr "Kopia nieaktualna"
@@ -266,6 +254,12 @@ msgstr "Gotowe: {} plik(ów), MD5 sprawdzone: {}, w {}"
 msgid "Done: {} {} ({}), {} files, {}"
 msgstr "Gotowe: {} {} ({}), {} plików, {}"
 
+msgid "Download"
+msgstr "Pobierz"
+
+msgid "Download all"
+msgstr "Pobierz wszystkie"
+
 msgid "Download installer"
 msgstr "Pobierz instalator"
 
@@ -280,6 +274,15 @@ msgstr "Prędkość pobierania, harmonogram i automatyczne aktualizacje."
 
 msgid "Downloading"
 msgstr "Pobieranie"
+
+msgid "Downloading needs you to be signed in."
+msgstr "Pobieranie wymaga zalogowania."
+
+msgid "Downloading the backup of {} failed: {}"
+msgstr "Pobieranie kopii {} nie powiodło się: {}"
+
+msgid "Downloading…"
+msgstr "Pobieram…"
 
 msgid "Downloads"
 msgstr "Pobieranie"
@@ -413,8 +416,8 @@ msgstr "Zainstalowano {} – uruchom OpenGalaxy ponownie."
 msgid "Installer backup"
 msgstr "Kopia instalatorów"
 
-msgid "Installer backup finished – {} games up to date."
-msgstr "Kopiowanie instalatorów zakończone – aktualnych gier: {}."
+msgid "Installer download finished – {} games up to date."
+msgstr "Pobieranie instalatorów zakończone – aktualnych gier: {}."
 
 msgid "Installer language"
 msgstr "Język instalatorów"
@@ -911,11 +914,17 @@ msgstr "Taktyczne"
 msgid "The application is up to date"
 msgstr "Aplikacja jest aktualna"
 
+msgid "The backup folder's disk is not available."
+msgstr "Dysk z katalogiem kopii jest niedostępny."
+
 msgid "The game does not use Galaxy services."
 msgstr "Gra bez usług Galaxy."
 
 msgid "The game has no GOG achievements."
 msgstr "Gra nie ma osiągnięć GOG."
+
+msgid "The games you bought are yours to keep, but their installers are still protected by copyright and the GOG user agreement. Keep the backup for your own use and please don't share it with others or upload it anywhere – respecting that is what lets the creators keep making DRM-free games."
+msgstr "Kupione gry są Twoje na zawsze, ale ich instalatory nadal chronią prawa autorskie twórców i umowa użytkownika GOG. Zachowaj kopię na własny użytek i nie udostępniaj jej innym ani nie wrzucaj do sieci – właśnie dzięki temu twórcy mogą dalej wydawać gry bez DRM."
 
 msgid "The queue is empty – install a game from your library."
 msgstr "Kolejka jest pusta – zainstaluj grę z biblioteki."
@@ -1020,7 +1029,7 @@ msgid "What OpenGalaxy shares with GOG – and what it never sends."
 msgstr "Co OpenGalaxy przekazuje do GOG – i czego nigdy nie wysyła."
 
 msgid "When a game has no installer in this language, the English one is used."
-msgstr "Gdy gra nie ma instalatora w tym języku, kopiowany jest angielski."
+msgstr "Gdy gra nie ma instalatora w tym języku, pobierany jest angielski."
 
 msgid "When game updates are available"
 msgstr "Gdy dostępne są aktualizacje gier"
@@ -1055,6 +1064,9 @@ msgstr "Gry GOG pojawią się tu po wczytaniu biblioteki (trzeba być zalogowany
 msgid "Your GOG library on Linux"
 msgstr "Twoja biblioteka GOG na Linuksie"
 
+msgid "Your backup is for you"
+msgstr "Kopia jest tylko dla Ciebie"
+
 msgid "Your friends list changed"
 msgstr "Zmieniła się lista znajomych"
 
@@ -1084,6 +1096,9 @@ msgstr "bez limitu"
 
 msgid "not enough free space: {} needed, {} free"
 msgstr "za mało miejsca: potrzeba {}, wolne {}"
+
+msgid "not enough space for the whole backup ({} to download)"
+msgstr "za mało miejsca na całą kopię (do pobrania {})"
 
 msgid "offline"
 msgstr "niedostępny"

@@ -71,9 +71,9 @@ enum Polecenie {
     },
     /// Kopia zapasowa instalatorów offline gier z biblioteki (bez argumentów: stan kopii wszystkich gier).
     Kopia {
-        /// Gra do skopiowania (id, klucz albo fragment tytułu).
+        /// Gra do pobrania (id, klucz albo fragment tytułu).
         gra: Option<String>,
-        /// Utwórz albo uzupełnij kopię wszystkich gier.
+        /// Pobierz albo uzupełnij kopię wszystkich gier.
         #[arg(long)]
         wszystkie: bool,
         /// Sprawdź pliki kopii (rozmiar i MD5) zamiast pobierać.
@@ -1214,7 +1214,7 @@ async fn kopia(gra: Option<String>, wszystkie: bool, weryfikuj: bool, ust: og_co
             do_pobrania += ile;
             println!("  {znak}  {tytul}{}", if ile > 0 { format!("  (do pobrania {})", mb(ile)) } else { String::new() });
         }
-        println!("Aktualne kopie: {akt}/{}; do pobrania razem {}. Kopia wszystkich: og kopia --wszystkie", lista.len(), mb(do_pobrania));
+        println!("Aktualne kopie: {akt}/{}; do pobrania razem {}. Pobranie wszystkich: og kopia --wszystkie", lista.len(), mb(do_pobrania));
         return Ok(());
     }
     let mut bledy = 0;
@@ -1264,7 +1264,7 @@ async fn kopia(gra: Option<String>, wszystkie: bool, weryfikuj: bool, ust: og_co
         }
     }
     if bledy > 0 {
-        anyhow::bail!("{bledy} gier nie udało się skopiować");
+        anyhow::bail!("{bledy} gier nie udało się pobrać");
     }
     Ok(())
 }

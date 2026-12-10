@@ -84,6 +84,18 @@ fn rozmiar(b: u64) -> String {
     }
 }
 
+/// Rozmiar i wolne miejsce dysku z katalogiem (najbliższy istniejący katalog nadrzędny), z `df`.
+fn dysk(p: &std::path::Path) -> Option<(u64, u64)> {
+    let mut k = p.to_path_buf();
+    while !k.exists() {
+        k = k.parent()?.to_path_buf();
+    }
+    let out = std::process::Command::new("df").args(["-B1", "--output=size,avail"]).arg(&k).output().ok()?;
+    let linia = String::from_utf8_lossy(&out.stdout).lines().nth(1)?.to_string();
+    let mut w = linia.split_whitespace().filter_map(|x| x.parse::<u64>().ok());
+    Some((w.next()?, w.next()?))
+}
+
 /// Wolne miejsce w katalogu (najbliższy istniejący katalog nadrzędny), z `df`.
 fn wolne_miejsce(p: &std::path::Path) -> Option<u64> {
     let mut k = p.to_path_buf();
@@ -264,6 +276,23 @@ fn pokaz(okno: &Okno, stan: &Wspolny) {
     okno.set_kopia_wszystkie(stan.lock().unwrap().kopia.wiersze.len() as i32);
     okno.set_kopia_do_pobrania(if sprawdzone || do_pobrania > 0 { rozmiar(do_pobrania) } else { "—".into() }.into());
     okno.set_kopia_rozmiar(rozmiar(razem).into());
+    if let Some((caly, wolne)) = UstawieniaKopii::z_ustawien().ok().and_then(|u| dysk(&u.katalog)) {
+        let zajete = caly.saturating_sub(wolne);
+        okno.set_kopia_dysk_wolne(tf("{} free", &[&rozmiar(wolne)]).into());
+        okno.set_kopia_dysk_zajete(if caly > 0 { zajete as f32 / caly as f32 } else { 0.0 });
+        let malo = do_pobrania > wolne;
+        okno.set_kopia_dysk_malo(malo);
+        let mut opis = tf("{} used of {}", &[&rozmiar(zajete), &rozmiar(caly)]);
+        if malo {
+            opis.push_str(&format!(" · {}", tf("not enough space for the whole backup ({} to download)", &[&rozmiar(do_pobrania)])));
+        }
+        okno.set_kopia_dysk_opis(opis.into());
+    } else {
+        okno.set_kopia_dysk_wolne("—".into());
+        okno.set_kopia_dysk_opis(t("The backup folder's disk is not available.").into());
+        okno.set_kopia_dysk_zajete(0.0);
+        okno.set_kopia_dysk_malo(false);
+    }
     okno.set_kopia_sprawdzanie(sprawdzanie);
     okno.set_kopia_praca(praca);
     okno.set_kopia_podsumowanie(
@@ -423,7 +452,7 @@ fn do_kolejki(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan: &W
             };
             if let Err(e) = &wynik {
                 if !anulowane {
-                    powiadom(&o, tf("Backup of {} failed: {}", &[&tytul, &format!("{e:#}")]));
+                    powiadom(&o, tf("Downloading the backup of {} failed: {}", &[&tytul, &format!("{e:#}")]));
                 }
             }
             let (o2, st2) = (o.clone(), st.clone());
@@ -442,7 +471,7 @@ fn do_kolejki(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan: &W
             s.kopia.kolejka.clear();
             s.kopia.wiersze.iter().filter(|w| w.stan == AKTUALNA).count()
         };
-        powiadom(&o, tf("Installer backup finished – {} games up to date.", &[&gotowe]));
+        powiadom(&o, tf("Installer download finished – {} games up to date.", &[&gotowe]));
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ok) = o.upgrade() {
                 pokaz(&ok, &st);
@@ -482,7 +511,7 @@ pub fn podlacz(okno: &Okno, rt: &tokio::runtime::Handle, klient: Rc<RefCell<Opti
         okno.on_kopia_wszystko(move || {
             let Some(ok) = o.upgrade() else { return };
             let Some(k) = kl.borrow().clone() else {
-                powiadom(&o, t("Backing up needs you to be signed in.").into());
+                powiadom(&o, t("Downloading needs you to be signed in.").into());
                 return;
             };
             let ids: Vec<String> = st
@@ -502,7 +531,7 @@ pub fn podlacz(okno: &Okno, rt: &tokio::runtime::Handle, klient: Rc<RefCell<Opti
         okno.on_kopia_kopiuj(move |i| {
             let Some(ok) = o.upgrade() else { return };
             let Some(k) = kl.borrow().clone() else {
-                powiadom(&o, t("Backing up needs you to be signed in.").into());
+                powiadom(&o, t("Downloading needs you to be signed in.").into());
                 return;
             };
             let id = {
@@ -580,7 +609,7 @@ pub fn podlacz(okno: &Okno, rt: &tokio::runtime::Handle, klient: Rc<RefCell<Opti
                                 x.stan = NIEPELNA;
                                 x.blad = Some(zle.iter().map(|z| format!("{}: {}", z.sciezka, z.powod)).collect::<Vec<_>>().join("; "));
                             }
-                            tf("Backup of {}: {} damaged or missing files – back it up again.", &[&w.tytul, &zle.len()])
+                            tf("Backup of {}: {} damaged or missing files – download it again.", &[&w.tytul, &zle.len()])
                         }
                     }
                     Ok(Err(e)) => format!("{e:#}"),

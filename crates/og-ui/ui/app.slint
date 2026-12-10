@@ -599,6 +599,10 @@ export component Okno inherits Window {
     in property <int> kopia-wszystkie;
     in property <bool> kopia-sprawdzanie;
     in property <bool> kopia-praca;
+    in property <string> kopia-dysk-wolne;
+    in property <string> kopia-dysk-opis;
+    in property <float> kopia-dysk-zajete;
+    in property <bool> kopia-dysk-malo;
     in property <string> kopia-biezaca;
     in property <string> kopia-biezaca-opis;
     in property <float> kopia-biezaca-postep;
@@ -2075,7 +2079,7 @@ Rectangle { horizontal-stretch: 1; }
                                 }
                                 if !root.kopia-praca: Przycisk {
                                     height: 38px; ma-ikone: true; ikona: Ikony.pobieranie; rozmiar-tekstu: 14px; glowny: true;
-                                    tekst: @tr("Back up everything");
+                                    tekst: @tr("Download all");
                                     klik => { root.kopia-wszystko(); }
                                 }
                                 if root.kopia-praca: Przycisk {
@@ -2121,7 +2125,7 @@ Rectangle { horizontal-stretch: 1; }
                                                 kolor: w.aktywny ? Paleta.akcent-jasny : kv.kolor;
                                             }
                                             Text {
-                                                text: w.aktywny ? @tr("Backing up…") : w.w-kolejce ? @tr("Queued") :
+                                                text: w.aktywny ? @tr("Downloading…") : w.w-kolejce ? @tr("Queued") :
                                                     [@tr("Not checked"), @tr("No backup"), @tr("Incomplete"), @tr("Backup outdated"), @tr("Backup up to date"), @tr("No offline installers"), @tr("Error"), @tr("Checking…")][w.stan];
                                                 color: w.aktywny ? Paleta.akcent-jasny : kv.kolor;
                                                 font-size: 15px; font-weight: 600; vertical-alignment: center;
@@ -2135,7 +2139,7 @@ Rectangle { horizontal-stretch: 1; }
                                             spacing: 8px;
                                             if w.stan != 4 && w.stan != 5 && !w.w-kolejce && !w.aktywny: Przycisk {
                                                 height: 36px; ma-ikone: true; ikona: Ikony.pobieranie; rozmiar-tekstu: 13px; glowny: w.stan == 1 || w.stan == 3 || w.stan == 2;
-                                                tekst: w.stan == 3 ? @tr("Update") : @tr("Back up");
+                                                tekst: w.stan == 3 ? @tr("Update") : @tr("Download");
                                                 klik => { root.kopia-kopiuj(i); }
                                             }
                                             if w.ma-kopie: PrzyciskIkona { width: 36px; height: 36px; ikona: Ikony.weryfikacja; rozmiar-ikony: 16px; klik => { root.kopia-weryfikuj(i); } }
@@ -2146,11 +2150,25 @@ Rectangle { horizontal-stretch: 1; }
                             }
                         }
                     }
-                    // prawa kolumna kopii
-                    VerticalLayout {
+                    // prawa kolumna kopii (przewijana przy niskim oknie)
+                    Flickable {
+                        width: 356px;
+                        content-height: pk.preferred-height;
+                    pk := VerticalLayout {
                         width: 350px;
                         spacing: 14px;
                         alignment: start;
+                        Karta {
+                            wypelnienie: 14px;
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Ikona { y: (parent.height - self.height) / 2; source: Ikony.dysk; width: 26px; height: 26px; }
+                                Text { text: @tr("Backup disk"); color: Paleta.tekst; font-size: 17px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: root.kopia-dysk-wolne; color: Paleta.tekst; font-size: 15px; vertical-alignment: center; }
+                            }
+                            Postep { wartosc: root.kopia-dysk-zajete; height: 10px; kolor: root.kopia-dysk-malo ? Paleta.pomaranczowy : Paleta.akcent-jasny; }
+                            Text { text: root.kopia-dysk-opis; color: root.kopia-dysk-malo ? Paleta.pomaranczowy : Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap; }
+                        }
                         if root.kopia-praca: Karta {
                             wypelnienie: 14px;
                             HorizontalLayout {
@@ -2204,6 +2222,22 @@ Rectangle { horizontal-stretch: 1; }
                             wypelnienie: 14px;
                             HorizontalLayout {
                                 spacing: 12px;
+                                Ikona { y: 2px; source: Ikony.klodka; width: 22px; height: 22px; kolor: Paleta.akcent-jasny; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text { text: @tr("Your backup is for you"); color: Paleta.tekst; font-size: 15px; font-weight: 600; wrap: word-wrap; }
+                                    Text {
+                                        text: @tr("The games you bought are yours to keep, but their installers are still protected by copyright and the GOG user agreement. Keep the backup for your own use and please don't share it with others or upload it anywhere – respecting that is what lets the creators keep making DRM-free games.");
+                                        color: Paleta.tekst-slaby; font-size: 12px; wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                        Karta {
+                            wypelnienie: 14px;
+                            HorizontalLayout {
+                                spacing: 12px;
                                 Ikona { y: 2px; source: Ikony.tarcza; width: 22px; height: 22px; kolor: Paleta.zielony; }
                                 Text {
                                     horizontal-stretch: 1;
@@ -2212,6 +2246,7 @@ Rectangle { horizontal-stretch: 1; }
                                 }
                             }
                         }
+                    }
                     }
                 }
 

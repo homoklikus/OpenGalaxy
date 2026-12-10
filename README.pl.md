@@ -75,7 +75,8 @@ potrzebują Wine lub Protona.
 - **Kopia instalatorów**: zakładka, która trzyma instalatory offline wszystkich posiadanych gier na Twoim dysku
   (np. zewnętrznym) – Windows, Linux i/lub macOS, w Twoim języku, z posiadanymi DLC i dodatkami (podręczniki, muzyka).
   Pokazuje, których kopii brakuje lub które są nieaktualne, kopiuje całą bibliotekę jedną kolejką, starsze wersje
-  instalatorów podmienia dopiero po sprawdzeniu nowych i potrafi ponownie sprawdzić każdy plik sumą MD5 od GOG.
+  instalatorów podmienia dopiero po sprawdzeniu nowych i potrafi ponownie sprawdzić każdy plik sumą MD5 od GOG. Kopia
+  jest na własny użytek: instalatory nadal chronią prawa autorskie i umowa użytkownika GOG, więc nie udostępniaj ich innym.
 - **Sklep**: katalog GOG z cenami w Twojej walucie, promocje, bestsellery, nowości, filtry gatunków i wyszukiwanie;
   posiadane gry są oznaczone, listę życzeń można edytować; zakup finalizujesz na gog.com w przeglądarce.
 - **Czat** ze znajomymi: rozmowy, wysyłanie wiadomości, liczniki nieprzeczytanych, odświeżanie na żywo.
