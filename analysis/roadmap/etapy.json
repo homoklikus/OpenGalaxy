@@ -114,20 +114,20 @@
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Pobieranie i instalacja",
   "zakres": "instalacja z wyborem systemu, aktualizacja, weryfikacja",
-  "postep": 60,
+  "postep": 90,
   "stan": "w toku",
   "bramka": "Instalacja i aktualizacja gry z GOG natywnie na Linuksie",
-  "gdzie": "og systemy / og zainstaluj --system linux|windows|osx (commit 40c47cb). Windows przez content-system v2: Eye of the Beholder 42/42 pliki identyczne z GOG Galaxy. Linux przez instalator MojoSetup (MD5, rozpakowanie bez uruchamiania skryptu): 50 plików, start.sh. Brakuje: aktualizacji, weryfikacji, odinstalowania."
+  "gdzie": "Instalacja z wyborem systemu (windows/osx content-system, linux instalator), og aktualizuj (tylko zmienione pliki; Prison Architect 101 → 102 identyczny z czystą instalacją), og sprawdz (md5, naprawa), og odinstaluj, instalacja starszych buildów (f378ed6). Brakuje: łatek binarnych zamiast całych plików, kolejki z pauzą (w interfejsie)."
  },
  {
   "etap": "I4",
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Granie",
   "zakres": "start gry (Wine/Proton/DOSBox), czas gry, chmura, SDK",
-  "postep": 85,
+  "postep": 90,
   "stan": "w toku",
   "bramka": "Gra startuje, czas gry i zapisy w chmurze się synchronizują, osiągnięcia działają",
-  "gdzie": "og graj: runnery jak w Lutrisie, czas gry, zapisy w chmurze, usługa SDK na porcie 9977 (cb27cbd) – Prison Architect pod GE-Protonem łączy się z OpenGalaxy jak z GOG Galaxy (osiągnięcia, statystyki, token gry). Brakuje: potwierdzenia odblokowania osiągnięcia w grze, tablic wyników, DOSBox dla wersji linux."
+  "gdzie": "og graj: runnery jak w Lutrisie, systemowy DOSBox dla linuksowych gier DOS (EoB działa), czas gry, zapisy w chmurze, usługa SDK 9977 (Prison Architect łączy się jak z Galaxy). Brakuje: potwierdzenia odblokowania osiągnięcia w grze (test później), tablic wyników."
  },
  {
   "etap": "I5",
