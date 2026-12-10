@@ -44,10 +44,10 @@
   "tor": "Rozbiór GOG Galaxy",
   "nazwa": "Protokoły binarne",
   "zakres": "pusher, klient ↔ usługa, SDK",
-  "postep": 45,
+  "postep": 65,
   "stan": "w toku",
   "bramka": "Dekoder ramek pushera i IPC klient ↔ usługa; protokół SDK zgodny z grami",
-  "gdzie": "Kanał SDK gra ↔ usługa (TCP 9977) nagrany i rozpisany: ramki, nagłówek z rozszerzeniami, przebieg LIBRARY_INFO/AUTH_INFO/stats/achievements; definicje z gog_protocols (CC0) zgodne z binariami. Brakuje: pushera (notifications), IPC klient ↔ usługa, nakładki."
+  "gdzie": "Rozpisane: kanał SDK 9977 (ramki, nagłówek, przebieg) i pusher wss://notifications-pusher.gog.com (logowanie, tematy, zdarzenia – sprawdzone połączeniem OpenGalaxy). Brakuje: IPC klient ↔ GalaxyClientService, nakładki (overlay)."
  },
  {
   "etap": "R5",
@@ -134,19 +134,19 @@
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Społeczność",
   "zakres": "znajomi, czat, obecność, powiadomienia",
-  "postep": 0,
-  "stan": "do zrobienia",
+  "postep": 100,
+  "stan": "zrobione",
   "bramka": "Lista znajomych, status online i powiadomienia na żywo",
-  "gdzie": "Nie zaczęte"
+  "gdzie": "og znajomi (status online / w co gra), og powiadomienia, og nasluchuj i zakładka Znajomi w interfejsie – zdarzenia na żywo z pushera (7c45c2a). Czat (wysyłanie wiadomości) poza bramką – na później."
  },
  {
   "etap": "I6",
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Interfejs",
   "zakres": "natywny interfejs użytkownika",
-  "postep": 0,
-  "stan": "do zrobienia",
+  "postep": 55,
+  "stan": "w toku",
   "bramka": "Codzienne używanie bez oficjalnego klienta",
-  "gdzie": "Wzór interfejsu od właściciela projektu w docs/ui (biblioteka z kafelkami, panel gry z czasem gry i chmurą). Nie zaczęte."
+  "gdzie": "Interfejs Slint (ccfe735, ./opengalaxy): logowanie, biblioteka 103 gier z okładkami i filtrami, panel gry (Graj, instalacja z wyborem systemu, sprawdź, aktualizuj, odinstaluj, runner, czas gry, chmura, osiągnięcia), pobieranie z postępem, znajomi z powiadomieniami na żywo, ustawienia prywatności. Brakuje: strony gry (DLC, opis, zrzuty), kolejki z pauzą, sklepu, czatu, zasobnika systemowego, aktualizacji z GitHuba."
  }
 ]
