@@ -82,6 +82,20 @@ enum Polecenie {
         #[arg(long)]
         sucho: bool,
     },
+    /// Zapisy w chmurze GOG: synchronizacja zainstalowanej gry (wersja Windows).
+    Chmura {
+        /// Id produktu, klucz albo fragment tytułu zainstalowanej gry.
+        gra: String,
+        /// Tylko pobierz z chmury.
+        #[arg(long, conflicts_with = "wyslij")]
+        pobierz: bool,
+        /// Tylko wyślij do chmury.
+        #[arg(long)]
+        wyslij: bool,
+        /// Pokaż plan bez zmian.
+        #[arg(long)]
+        sucho: bool,
+    },
     /// Ustawienia prywatności: obecność („gra w…” u znajomych) i zgłaszanie czasu gry.
     Prywatnosc {
         /// Pokazywać znajomym, w co grasz: tak | nie.
@@ -90,6 +104,9 @@ enum Polecenie {
         /// Zgłaszać czas gry do GOG: tak | nie.
         #[arg(long)]
         czas_gry: Option<String>,
+        /// Synchronizować zapisy w chmurze przy grze: tak | nie.
+        #[arg(long)]
+        chmura: Option<String>,
     },
     /// Diagnostyka: GET z autoryzacją, wypisuje JSON.
     Api { url: String },
@@ -131,7 +148,13 @@ async fn main() -> Result<()> {
         Polecenie::Graj { gra, system, runner, zadanie, gamemode, mangohud, dosbox, zapamietaj, sucho } => {
             graj(&gra, system.as_deref(), runner, dosbox, zadanie.as_deref(), gamemode, mangohud, zapamietaj, sucho).await
         }
-        Polecenie::Prywatnosc { obecnosc, czas_gry } => prywatnosc(obecnosc, czas_gry),
+        Polecenie::Prywatnosc { obecnosc, czas_gry, chmura } => prywatnosc(obecnosc, czas_gry, chmura),
+        Polecenie::Chmura { gra, pobierz, wyslij, sucho } => {
+            use og_core::chmura::Tryb;
+            let tryb = if pobierz { Tryb::TylkoPobierz } else if wyslij { Tryb::TylkoWyslij } else { Tryb::Obie };
+            let g = og_core::uruchamianie::znajdz(&gra, Some("windows"))?;
+            synchronizuj_chmure(&Klient::z_dysku()?, &g, tryb, sucho, true).await
+        }
         Polecenie::Api { url } => {
             let v: Value = Klient::z_dysku()?.get_json(&url).await?;
             println!("{}", serde_json::to_string_pretty(&v)?);
@@ -433,6 +456,14 @@ async fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: O
     }
     let og = og_core::sciezki::UstawieniaOgolne::wczytaj();
     let k = Klient::z_dysku().ok();
+    let chmura = og.chmura() && g.znacznik.system == "windows";
+    if chmura {
+        if let Some(k) = &k {
+            if let Err(e) = synchronizuj_chmure(k, &g, og_core::chmura::Tryb::Obie, false, false).await {
+                eprintln!("Chmura przed grą: {e:#}");
+            }
+        }
+    }
     if og.obecnosc {
         if let Some(k) = &k {
             if let Err(e) = og_core::gameplay::ustaw_obecnosc(k, Some(&id)).await {
@@ -455,6 +486,13 @@ async fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: O
         s.sekundy % 60,
         s.kod_wyjscia.map(|k| k.to_string()).unwrap_or("-".into())
     );
+    if chmura {
+        if let Some(k) = &k {
+            if let Err(e) = synchronizuj_chmure(k, &g, og_core::chmura::Tryb::Obie, false, false).await {
+                eprintln!("Chmura po grze: {e:#} – zapisy zostały na dysku, `og chmura` spróbuje ponownie.");
+            }
+        }
+    }
     if og.czas_gry() {
         match &k {
             Some(k) => match og_core::gameplay::wyslij_zalegle(k).await {
@@ -469,7 +507,7 @@ async fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: O
     Ok(())
 }
 
-fn prywatnosc(obecnosc: Option<String>, czas_gry: Option<String>) -> Result<()> {
+fn prywatnosc(obecnosc: Option<String>, czas_gry: Option<String>, chmura: Option<String>) -> Result<()> {
     let tak_nie = |s: &str| -> Result<bool> {
         match s {
             "tak" | "on" | "1" => Ok(true),
@@ -484,11 +522,62 @@ fn prywatnosc(obecnosc: Option<String>, czas_gry: Option<String>) -> Result<()> 
     if let Some(c) = czas_gry {
         u.czas_gry = Some(tak_nie(&c)?);
     }
+    if let Some(c) = chmura {
+        u.chmura = Some(tak_nie(&c)?);
+    }
     u.zapisz()?;
     println!(
-        "Obecność dla znajomych: {}\nZgłaszanie czasu gry do GOG: {}\nTelemetria: nigdy (OpenGalaxy jej nie wysyła).",
+        "Obecność dla znajomych: {}\nZgłaszanie czasu gry do GOG: {}\nZapisy w chmurze przy grze: {}\nTelemetria: nigdy (OpenGalaxy jej nie wysyła).",
         if u.obecnosc { "tak" } else { "nie" },
-        if u.czas_gry() { "tak" } else { "nie" }
+        if u.czas_gry() { "tak" } else { "nie" },
+        if u.chmura() { "tak" } else { "nie" }
     );
+    Ok(())
+}
+
+async fn synchronizuj_chmure(
+    k: &Klient,
+    g: &og_core::uruchamianie::Zainstalowana,
+    tryb: og_core::chmura::Tryb,
+    sucho: bool,
+    gadatliwie: bool,
+) -> Result<()> {
+    use og_core::chmura;
+    let (c, lok) = chmura::dla_gry(k, g).await?;
+    if lok.is_empty() {
+        if gadatliwie {
+            println!("{} nie ma zapisów w chmurze GOG.", g.znacznik.tytul);
+        }
+        return Ok(());
+    }
+    if gadatliwie {
+        for l in &lok {
+            println!(
+                "Lokalizacja „{}”: {} → {}",
+                l.nazwa,
+                l.wzor,
+                l.katalog.as_ref().map(|p| p.display().to_string()).unwrap_or("(prefiks gry jeszcze nie istnieje – uruchom grę raz)".into())
+            );
+        }
+    }
+    let r = chmura::synchronizuj(&c, &g.znacznik.product_id, &lok, tryb, sucho).await?;
+    let pref = if sucho { "Do zrobienia" } else { "Chmura" };
+    if gadatliwie || !r.wyslane.is_empty() || !r.pobrane.is_empty() || !r.konflikty.is_empty() {
+        println!(
+            "{pref}: wysłane {}, pobrane {}, konflikty {}, bez zmian {}.",
+            r.wyslane.len(),
+            r.pobrane.len(),
+            r.konflikty.len(),
+            r.bez_zmian
+        );
+    }
+    for (co, v) in [("↑", &r.wyslane), ("↓", &r.pobrane), ("⚠ konflikt (przegrany plik zostaje obok jako .og-konflikt-…)", &r.konflikty)] {
+        for n in v.iter() {
+            println!("  {co} {n}");
+        }
+    }
+    for p in &r.pominiete_lokalizacje {
+        println!("  pominięto lokalizację {p}");
+    }
     Ok(())
 }

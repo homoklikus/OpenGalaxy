@@ -133,3 +133,19 @@ Kolejność (GalaxyClient przez GnuTLS; wszystkie z X-Instance/X-Visit, część
   Lokalizacje zapisów: `remote-config.gog.com/components/galaxy_client/clients/{clientId}?component_version=2.1.13` (do rozpracowania).
 - **OpenGalaxy**: czas gry zgłaszany domyślnie (wyłączenie `og prywatnosc --czas-gry nie`), obecność domyślnie wyłączona
   (`og prywatnosc --obecnosc tak`), niewysłane sesje czekają w `~/.local/share/opengalaxy/sesje.jsonl`. Telemetrii brak.
+
+### 8.1 Zapisy w chmurze – szczegóły (nagrane: wysłanie i pobranie pliku testowego EoB, 2026-12-10)
+- **Lokalizacje**: `GET remote-config.gog.com/components/galaxy_client/clients/{clientId}?component_version=2.1.13` (Bearer użytkownika)
+  → `content.{Windows|MacOS}.cloudStorage{enabled, locations[{name: "saves", location: "<?INSTALL?>/cloud_saves"}]}`, `content.cloudStorage.quota`.
+  Znaczniki: `INSTALL`, `SAVED_GAMES`, `DOCUMENTS`, `APPLICATION_DATA_LOCAL`, `APPLICATION_DATA_LOCAL_LOW`, `APPLICATION_DATA_ROAMING`.
+  Galaxy tworzy katalog lokalizacji przy instalacji; gry DOS montują go jako nakładkę (`mount C "..\cloud_saves" -t overlay`).
+- **Token gry**: `clientId`/`clientSecret` z manifestu repozytorium builda; odświeżenie tokenem użytkownika nie unieważnia jego refresh_token.
+- **Lista**: `[{bytes, last_modified (czas wysłania), hash (= Etag), name: "saves/OGTEST.SAV", content_type}]`; nagłówki kontenera
+  `X-Container-Meta-Locallastmodified-{nazwa}` i `…-{hex(nazwa)}`, `X-Container-Bytes-Used`, `X-Container-Object-Count`.
+- **Wysłanie**: `PUT /v1/{uid}/{clientId}/{nazwa}/{ścieżka}` (chunked, `Expect: 100-continue`), `Content-Encoding: gzip`, treść = gzip
+  (nagłówek `1f8b 0800 00000000 00 0b`, deflate jak zlib), `Etag` = MD5 skompresowanej treści, `X-Object-Meta-LocalLastModified` (ISO 8601, UTC)
+  → 201; potem `POST /v1/{uid}/{clientId}` z `X-Container-Meta-LocalLastModified-saves` i `…-7361766573` (data HTTP) → 204.
+- **Pobranie**: `GET …/{nazwa}` → gzip; Galaxy ustawia czas modyfikacji pliku z `X-Object-Meta-LocalLastModified`.
+  Galaxy synchronizuje przed startem gry i po jej zamknięciu (GalaxyCommunication), pobierając pliki, gdy chmura jest nowsza.
+- **Weryfikacja OpenGalaxy**: plik wysłany przez Galaxy pobrany przez `og chmura` (treść i czas), dwa pliki wysłane przez `og chmura`
+  pobrane przez GOG Galaxy (treść i czas); Etag zgodny bajt w bajt (flate2 z zlib-rs). Pliki testowe usunięte z chmury.

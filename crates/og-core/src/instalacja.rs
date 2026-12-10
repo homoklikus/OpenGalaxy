@@ -482,6 +482,23 @@ pub struct Plan {
     pub pominiete_zaleznosci: Vec<String>,
 }
 
+/// Dane klienta gry (`clientId`, `clientSecret`) z manifestu repozytorium builda – potrzebne do tokenu gry
+/// (zapisy w chmurze). Dla instalacji linuksowych bierzemy build Windows (ten sam `clientId`).
+pub async fn dane_klienta(k: &Klient, product_id: &str, s: System, build_id: Option<&str>) -> Result<(String, String)> {
+    let s = if s == System::Linux { System::Windows } else { s };
+    let bs = buildy(k, product_id, s).await?;
+    let b = build_id
+        .and_then(|id| bs.iter().find(|b| b.build_id == id))
+        .or_else(|| bs.iter().find(|b| b.generacja == 2 && b.publiczny))
+        .or_else(|| bs.first())
+        .context("gra nie ma buildów w content-system")?;
+    let repo = pobierz_zlib_json(k, &b.manifest_urls).await.context("manifest repozytorium")?;
+    match (repo["clientId"].as_str(), repo["clientSecret"].as_str()) {
+        (Some(i), Some(s)) => Ok((i.to_string(), s.to_string())),
+        _ => bail!("manifest builda nie ma clientId/clientSecret (gra bez usług Galaxy)"),
+    }
+}
+
 /// Instalacja z content-system v2.
 pub async fn instaluj_v2(
     k: &Klient,

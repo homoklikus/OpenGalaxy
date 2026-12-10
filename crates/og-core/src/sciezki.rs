@@ -36,6 +36,8 @@ pub struct UstawieniaOgolne {
     pub obecnosc: bool,
     /// Zgłaszać czas gry do GOG (gameplay.gog.com), jak Galaxy. Domyślnie włączone.
     pub czas_gry: Option<bool>,
+    /// Synchronizować zapisy w chmurze GOG przed grą i po niej. Domyślnie włączone.
+    pub chmura: Option<bool>,
 }
 
 impl UstawieniaOgolne {
@@ -51,6 +53,9 @@ impl UstawieniaOgolne {
         std::fs::create_dir_all(&k)?;
         std::fs::write(k.join("ustawienia.json"), serde_json::to_vec_pretty(self)?)?;
         Ok(())
+    }
+    pub fn chmura(&self) -> bool {
+        self.chmura.unwrap_or(true)
     }
     pub fn czas_gry(&self) -> bool {
         self.czas_gry.unwrap_or(true)

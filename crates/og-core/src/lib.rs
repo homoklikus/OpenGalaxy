@@ -4,6 +4,7 @@
 //! OpenGalaxy nie wysyła telemetrii.
 
 pub mod biblioteka;
+pub mod chmura;
 pub mod gameplay;
 pub mod http;
 pub mod instalacja;
