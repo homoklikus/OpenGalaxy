@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# OpenGalaxy – interfejs graficzny. Buduje (wydanie) gdy trzeba, potem uruchamia.
+set -euo pipefail
+KATALOG="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+BIN="$KATALOG/target/release/opengalaxy"
+export PATH="$HOME/.cargo/bin:$PATH"
+if [[ ! -x "$BIN" ]] || [[ -n "$(find "$KATALOG/crates" "$KATALOG/Cargo.toml" -newer "$BIN" -print -quit)" ]]; then
+  echo "Budowanie OpenGalaxy…" >&2
+  cargo build --release --quiet --manifest-path "$KATALOG/Cargo.toml"
+fi
+exec "$BIN" "$@"

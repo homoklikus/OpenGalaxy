@@ -28,3 +28,10 @@ Tokeny: `~/.config/opengalaxy/konto.json` (prawa 0600).
 ## Prywatność
 
 OpenGalaxy nie łączy się z usługami telemetrii GOG (`insights-collector`, `galaxy-client-reports`, `galaxy-log*`).
+
+## Interfejs graficzny
+
+`./opengalaxy` – buduje (gdy trzeba) i uruchamia interfejs (Slint): logowanie przez stronę GOG, biblioteka z okładkami,
+filtry i wyszukiwanie, panel gry (Graj, instalacja z wyborem systemu, Sprawdź pliki, Aktualizuj, Odinstaluj, runner Wine/Proton,
+czas gry, zapisy w chmurze, osiągnięcia), Pobieranie z postępem, Znajomi z powiadomieniami na żywo, Ustawienia prywatności.
+Wzory ekranów: `docs/ui`. Wiersz poleceń: `./og`.

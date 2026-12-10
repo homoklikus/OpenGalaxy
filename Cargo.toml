@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/og-core", "crates/og-cli"]
+members = ["crates/og-core", "crates/og-cli", "crates/og-ui"]
 
 [workspace.package]
 version = "0.1.0"

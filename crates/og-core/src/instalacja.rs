@@ -735,9 +735,10 @@ async fn wykonaj_v2(
     let z_zal = Zrodlo::Zaleznosci(baza_cdn.clone());
     // cel każdego pliku i decyzja, czy go zapisać
     let mut lista: Vec<WpisPliku> = Vec::new();
-    let mut zadania: Vec<(&Pozycja, &Zrodlo, PathBuf)> = Vec::new();
+    // (pozycja, czy z magazynu gry, cel) – dane posiadane, żeby future pobierania był Send dla dowolnych czasów życia
+    let mut zadania: Vec<(Pozycja, bool, PathBuf)> = Vec::new();
     tokio::task::block_in_place(|| -> Result<()> {
-        for (p, zr) in pliki.iter().map(|p| (p, &z_gry)).chain(zal.iter().map(|p| (p, &z_zal))) {
+        for (p, zr) in pliki.iter().map(|p| (p, true)).chain(zal.iter().map(|p| (p, false))) {
             let Some(cel) = cel_pozycji(&katalog, p)? else { continue };
             let rel = cel.strip_prefix(&katalog).unwrap_or(&cel).to_string_lossy().replace('\\', "/");
             let fr: Vec<(String, u64)> = p.chunks.iter().map(|c| (c.md5.clone(), c.size)).collect();
@@ -748,7 +749,7 @@ async fn wykonaj_v2(
                 _ => !(cel.exists() && zgodny_z_fragmentami(&cel, &fr)),
             };
             if pobierz {
-                zadania.push((p, zr, cel));
+                zadania.push((p.clone(), zr, cel));
             }
             lista.push(WpisPliku { sciezka: rel, rozmiar, fragmenty: fr, md5: None });
         }
@@ -773,9 +774,11 @@ async fn wykonaj_v2(
     for p in pozycje.iter().filter(|p| p.typ == "DepotDirectory") {
         fs::create_dir_all(katalog.join(sciezka_wzgledna(&p.path)?))?;
     }
-    stream::iter(zadania.into_iter().map(|(p, zr, cel)| {
+    let (zg, zz) = (&z_gry, &z_zal);
+    stream::iter(zadania.into_iter().map(move |(p, z_gry_flaga, cel): (Pozycja, bool, PathBuf)| {
         let postep = postep.clone();
-        async move { pobierz_plik_v2(k, zr, p, &cel, &postep).await.with_context(|| format!("plik {}", p.path)) }
+        let zr: &Zrodlo = if z_gry_flaga { zg } else { zz };
+        async move { pobierz_plik_v2(k, zr, &p, &cel, &postep).await.with_context(|| format!("plik {}", p.path)) }
     }))
     .buffer_unordered(8)
     .try_fold(0u64, |a, b| async move { Ok(a + b) })
