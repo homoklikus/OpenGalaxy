@@ -51,6 +51,17 @@ pub fn zarejestruj(id: &str, system: &str, katalog: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Usuwa grę z rejestru (po odinstalowaniu).
+pub fn wyrejestruj(id: &str, system: &str) -> Result<()> {
+    let mut r = wczytaj_rejestr();
+    r.remove(&format!("{id}:{system}"));
+    r.remove(id);
+    let p = plik_rejestru()?;
+    fs::create_dir_all(p.parent().unwrap())?;
+    fs::write(p, serde_json::to_vec_pretty(&r)?)?;
+    Ok(())
+}
+
 fn wczytaj_znacznik(katalog: &Path) -> Option<ZnacznikInstalacji> {
     serde_json::from_slice(&fs::read(katalog.join(PLIK_ZNACZNIKA)).ok()?).ok()
 }

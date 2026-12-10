@@ -480,6 +480,66 @@ pub struct Plan {
     pub plikow: usize,
     /// Zależności, których nie instalujemy (redisty Windows) – do poinformowania użytkownika.
     pub pominiete_zaleznosci: Vec<String>,
+    /// Pliki do pobrania/zapisania (przy aktualizacji i naprawie tylko zmienione albo uszkodzone).
+    pub do_zapisania: usize,
+    /// Pliki z poprzedniej wersji, których nowa już nie ma – zostaną usunięte.
+    pub do_usuniecia: usize,
+}
+
+// ---------------------------------------------------------------- lista zainstalowanych plików
+
+/// Plik zainstalowany przez OpenGalaxy (`.opengalaxy-pliki.json` w katalogu gry) – podstawa aktualizacji,
+/// sprawdzania plików i odinstalowania.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WpisPliku {
+    /// Ścieżka względem katalogu gry, z `/`.
+    pub sciezka: String,
+    pub rozmiar: u64,
+    /// content-system: (md5, rozmiar) kolejnych fragmentów.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fragmenty: Vec<(String, u64)>,
+    /// instalator linuksowy: md5 całego pliku.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub md5: Option<String>,
+}
+
+pub const PLIK_LISTY: &str = ".opengalaxy-pliki.json";
+
+pub fn wczytaj_liste(katalog: &Path) -> Vec<WpisPliku> {
+    fs::read(katalog.join(PLIK_LISTY)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn zapisz_liste(katalog: &Path, l: &[WpisPliku]) -> Result<()> {
+    fs::write(katalog.join(PLIK_LISTY), serde_json::to_vec(l)?)?;
+    Ok(())
+}
+
+/// Czy plik na dysku składa się dokładnie z podanych fragmentów (md5 i rozmiary).
+fn zgodny_z_fragmentami(p: &Path, fr: &[(String, u64)]) -> bool {
+    let Ok(mut f) = fs::File::open(p) else { return false };
+    let suma: u64 = fr.iter().map(|x| x.1).sum();
+    if fs::metadata(p).map(|m| m.len()).ok() != Some(suma) {
+        return false;
+    }
+    let mut buf = Vec::new();
+    for (md5, rozm) in fr {
+        buf.resize(*rozm as usize, 0);
+        if f.read_exact(&mut buf).is_err() || hex_md5(&buf) != *md5 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Tryb pracy nad istniejącym katalogiem gry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tryb {
+    /// Nowa instalacja.
+    Instalacja,
+    /// Najnowsza wersja: pobiera tylko pliki zmienione względem listy, usuwa zbędne.
+    Aktualizacja,
+    /// Sprawdza wszystkie pliki (md5) i pobiera ponownie uszkodzone lub brakujące, w tej samej wersji.
+    Naprawa,
 }
 
 /// Dane klienta gry (`clientId`, `clientSecret`) z manifestu repozytorium builda – potrzebne do tokenu gry
@@ -507,16 +567,110 @@ pub async fn instaluj_v2(
     jezyk: &str,
     katalog_bazowy: &Path,
     postep: Postep,
+    gotowy_plan: impl FnMut(&Plan),
+) -> Result<ZnacznikInstalacji> {
+    wykonaj_v2(k, product_id, s, jezyk, Err(katalog_bazowy), None, Tryb::Instalacja, postep, gotowy_plan).await
+}
+
+/// Instalacja konkretnego (np. starszego) buildu z content-system v2.
+#[allow(clippy::too_many_arguments)]
+pub async fn instaluj_v2_build(
+    k: &Klient,
+    product_id: &str,
+    s: System,
+    jezyk: &str,
+    katalog_bazowy: &Path,
+    build_id: &str,
+    postep: Postep,
+    gotowy_plan: impl FnMut(&Plan),
+) -> Result<ZnacznikInstalacji> {
+    wykonaj_v2(k, product_id, s, jezyk, Err(katalog_bazowy), Some(build_id), Tryb::Instalacja, postep, gotowy_plan).await
+}
+
+/// Buildy gry na system (najnowsze pierwsze).
+pub async fn lista_buildow(k: &Klient, product_id: &str, s: System) -> Result<Vec<Build>> {
+    buildy(k, product_id, s).await
+}
+
+/// Najnowszy publiczny build generacji 2.
+pub async fn najnowszy_build(k: &Klient, product_id: &str, s: System) -> Result<Build> {
+    buildy(k, product_id, s)
+        .await?
+        .into_iter()
+        .find(|b| b.generacja == 2 && b.publiczny)
+        .with_context(|| format!("brak publicznego buildu generacji 2 dla {}", s.cs()))
+}
+
+/// Nowsza wersja niż zainstalowana, jeśli jest: (wersja, opis).
+pub async fn dostepna_aktualizacja(k: &Klient, gra: &crate::uruchamianie::Zainstalowana) -> Result<Option<String>> {
+    let z = &gra.znacznik;
+    match z.system.as_str() {
+        "linux" => {
+            let d = dostepnosc(k, &z.product_id).await?;
+            let nowa = d
+                .instalatory
+                .iter()
+                .filter(|i| i.system == "linux")
+                .find(|i| i.jezyk == z.jezyk)
+                .or_else(|| d.instalatory.iter().find(|i| i.system == "linux"))
+                .map(|i| i.wersja.clone());
+            Ok(nowa.filter(|w| *w != z.wersja))
+        }
+        s => {
+            let b = najnowszy_build(k, &z.product_id, System::z_tekstu(s)?).await?;
+            Ok((z.build_id.as_deref() != Some(b.build_id.as_str())).then_some(b.wersja))
+        }
+    }
+}
+
+/// Aktualizacja albo naprawa zainstalowanej gry (oba sposoby instalacji).
+pub async fn aktualizuj(
+    k: &Klient,
+    gra: &crate::uruchamianie::Zainstalowana,
+    tryb: Tryb,
+    postep: Postep,
+    gotowy_plan: impl FnMut(&Plan),
+) -> Result<ZnacznikInstalacji> {
+    let z = &gra.znacznik;
+    match z.system.as_str() {
+        "linux" => instaluj_linux_w(k, &z.product_id, &z.jezyk, Ok(&gra.katalog), tryb, Some(z.wersja.as_str()), postep, gotowy_plan).await,
+        s => {
+            let s = System::z_tekstu(s)?;
+            // naprawa zostaje przy zainstalowanym buildzie, aktualizacja bierze najnowszy
+            let build = if tryb == Tryb::Naprawa { z.build_id.clone() } else { None };
+            wykonaj_v2(k, &z.product_id, s, &z.jezyk, Ok(&gra.katalog), build.as_deref(), tryb, postep, gotowy_plan).await
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn wykonaj_v2(
+    k: &Klient,
+    product_id: &str,
+    s: System,
+    jezyk: &str,
+    // Ok(katalog gry) dla istniejącej instalacji, Err(katalog bazowy) dla nowej
+    katalog: std::result::Result<&Path, &Path>,
+    build_id: Option<&str>,
+    tryb: Tryb,
+    postep: Postep,
     mut gotowy_plan: impl FnMut(&Plan),
 ) -> Result<ZnacznikInstalacji> {
     let bs = buildy(k, product_id, s).await?;
-    let b = bs
-        .iter()
-        .find(|b| b.generacja == 2 && b.publiczny)
-        .with_context(|| format!("brak publicznego buildu generacji 2 dla {}", s.cs()))?;
+    let b = match build_id {
+        Some(id) => bs.iter().find(|b| b.build_id == id).with_context(|| format!("build {id} nie jest już dostępny"))?,
+        None => bs
+            .iter()
+            .find(|b| b.generacja == 2 && b.publiczny)
+            .with_context(|| format!("brak publicznego buildu generacji 2 dla {}", s.cs()))?,
+    };
     let repo = pobierz_zlib_json(k, &b.manifest_urls).await.context("manifest repozytorium")?;
     let katalog_gry = repo["installDirectory"].as_str().unwrap_or(product_id).to_string();
-    let katalog = katalog_bez_kolizji(katalog_bazowy.join(sciezka_wzgledna(&katalog_gry)?), s);
+    let katalog = match katalog {
+        Ok(k) => k.to_path_buf(),
+        Err(baza) => katalog_bez_kolizji(baza.join(sciezka_wzgledna(&katalog_gry)?), s),
+    };
+    let stara: HashMap<String, WpisPliku> = wczytaj_liste(&katalog).into_iter().map(|w| (w.sciezka.clone(), w)).collect();
     let baza_cdn: Vec<String> = b
         .manifest_urls
         .iter()
@@ -577,15 +731,41 @@ pub async fn instaluj_v2(
         .collect();
     let (zal, pominiete) = pozycje_zaleznosci(k, &nazwy_zal, &baza_cdn).await?;
     let zal: Vec<Pozycja> = zal.into_iter().filter(|p| p.typ == "DepotFile").collect();
-    let wszystkie = || pliki.iter().chain(zal.iter());
+    let z_gry = Zrodlo::Gra(Arc::new(secure_link(k, &baza_id).await.context("secure_link")?));
+    let z_zal = Zrodlo::Zaleznosci(baza_cdn.clone());
+    // cel każdego pliku i decyzja, czy go zapisać
+    let mut lista: Vec<WpisPliku> = Vec::new();
+    let mut zadania: Vec<(&Pozycja, &Zrodlo, PathBuf)> = Vec::new();
+    tokio::task::block_in_place(|| -> Result<()> {
+        for (p, zr) in pliki.iter().map(|p| (p, &z_gry)).chain(zal.iter().map(|p| (p, &z_zal))) {
+            let Some(cel) = cel_pozycji(&katalog, p)? else { continue };
+            let rel = cel.strip_prefix(&katalog).unwrap_or(&cel).to_string_lossy().replace('\\', "/");
+            let fr: Vec<(String, u64)> = p.chunks.iter().map(|c| (c.md5.clone(), c.size)).collect();
+            let rozmiar = fr.iter().map(|x| x.1).sum();
+            let pobierz = match (tryb, stara.get(&rel)) {
+                (Tryb::Naprawa, _) => !zgodny_z_fragmentami(&cel, &fr),
+                (_, Some(w)) if w.fragmenty == fr && fs::metadata(&cel).map(|m| m.len()).ok() == Some(rozmiar) => false,
+                _ => !(cel.exists() && zgodny_z_fragmentami(&cel, &fr)),
+            };
+            if pobierz {
+                zadania.push((p, zr, cel));
+            }
+            lista.push(WpisPliku { sciezka: rel, rozmiar, fragmenty: fr, md5: None });
+        }
+        Ok(())
+    })?;
+    let nowe: std::collections::HashSet<&str> = lista.iter().map(|w| w.sciezka.as_str()).collect();
+    let do_usuniecia: Vec<&WpisPliku> = stara.values().filter(|w| !nowe.contains(w.sciezka.as_str())).collect();
     let plan = Plan {
         tytul: repo["products"][0]["name"].as_str().unwrap_or(&katalog_gry).into(),
         katalog: katalog.clone(),
         wersja: b.wersja.clone(),
-        do_pobrania: wszystkie().flat_map(|p| &p.chunks).map(|c| c.compressed_size).sum(),
-        rozmiar: wszystkie().flat_map(|p| &p.chunks).map(|c| c.size).sum(),
-        plikow: pliki.len() + zal.len(),
+        do_pobrania: zadania.iter().flat_map(|z| &z.0.chunks).map(|c| c.compressed_size).sum(),
+        rozmiar: lista.iter().map(|w| w.rozmiar).sum(),
+        plikow: lista.len(),
         pominiete_zaleznosci: pominiete,
+        do_zapisania: zadania.len(),
+        do_usuniecia: do_usuniecia.len(),
     };
     gotowy_plan(&plan);
 
@@ -593,23 +773,21 @@ pub async fn instaluj_v2(
     for p in pozycje.iter().filter(|p| p.typ == "DepotDirectory") {
         fs::create_dir_all(katalog.join(sciezka_wzgledna(&p.path)?))?;
     }
-    let z_gry = Zrodlo::Gra(Arc::new(secure_link(k, &baza_id).await.context("secure_link")?));
-    let z_zal = Zrodlo::Zaleznosci(baza_cdn.clone());
-    let zadania: Vec<(&Pozycja, &Zrodlo)> =
-        pliki.iter().map(|p| (p, &z_gry)).chain(zal.iter().map(|p| (p, &z_zal))).collect();
-    let bajty: u64 = stream::iter(zadania.into_iter().map(|(p, zr)| {
+    stream::iter(zadania.into_iter().map(|(p, zr, cel)| {
         let postep = postep.clone();
-        let katalog = katalog.clone();
-        async move {
-            match cel_pozycji(&katalog, p)? {
-                Some(cel) => pobierz_plik_v2(k, zr, p, &cel, &postep).await.with_context(|| format!("plik {}", p.path)),
-                None => Ok(0),
-            }
-        }
+        async move { pobierz_plik_v2(k, zr, p, &cel, &postep).await.with_context(|| format!("plik {}", p.path)) }
     }))
     .buffer_unordered(8)
     .try_fold(0u64, |a, b| async move { Ok(a + b) })
     .await?;
+    for w in &do_usuniecia {
+        let p = katalog.join(&w.sciezka);
+        if p.is_file() {
+            fs::remove_file(&p)?;
+        }
+    }
+    zapisz_liste(&katalog, &lista)?;
+    let bajty: u64 = plan.rozmiar;
     for p in pozycje.iter().filter(|p| p.typ == "DepotLink") {
         if let Some(t) = &p.target {
             let l = katalog.join(sciezka_wzgledna(&p.path)?);
@@ -625,7 +803,7 @@ pub async fn instaluj_v2(
         wersja: b.wersja.clone(),
         build_id: Some(b.build_id.clone()),
         jezyk: jezyk.into(),
-        pliki: (pliki.len() + zal.len()) as u64,
+        pliki: lista.len() as u64,
         bajty,
     };
     fs::write(katalog.join(PLIK_ZNACZNIKA), serde_json::to_vec_pretty(&z)?)?;
@@ -675,6 +853,21 @@ pub async fn instaluj_linux(
     jezyk: &str,
     katalog_bazowy: &Path,
     postep: Postep,
+    gotowy_plan: impl FnMut(&Plan),
+) -> Result<ZnacznikInstalacji> {
+    instaluj_linux_w(k, product_id, jezyk, Err(katalog_bazowy), Tryb::Instalacja, None, postep, gotowy_plan).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn instaluj_linux_w(
+    k: &Klient,
+    product_id: &str,
+    jezyk: &str,
+    katalog: std::result::Result<&Path, &Path>,
+    tryb: Tryb,
+    // wersja zainstalowana – naprawa wymaga tej samej
+    wersja_obecna: Option<&str>,
+    postep: Postep,
     mut gotowy_plan: impl FnMut(&Plan),
 ) -> Result<ZnacznikInstalacji> {
     let d = dostepnosc(k, product_id).await?;
@@ -689,15 +882,39 @@ pub async fn instaluj_linux(
         .context("brak instalatora linuksowego dla tej gry")?
         .clone();
     let nazwa_kat: String = d.tytul.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
-    let katalog = katalog_bez_kolizji(katalog_bazowy.join(nazwa_kat.trim()), System::Linux);
+    let katalog = match katalog {
+        Ok(k) => k.to_path_buf(),
+        Err(baza) => katalog_bez_kolizji(baza.join(nazwa_kat.trim()), System::Linux),
+    };
+    if tryb == Tryb::Naprawa {
+        if let Some(w) = wersja_obecna.filter(|w| *w != inst.wersja) {
+            bail!("zainstalowana wersja {w} nie jest już dostępna (jest {}) – użyj aktualizacji", inst.wersja);
+        }
+    }
+    let stara = wczytaj_liste(&katalog);
+    // naprawa: tylko pliki brakujące albo o innym md5
+    let do_naprawy: Option<std::collections::HashSet<String>> = if tryb == Tryb::Naprawa && !stara.is_empty() {
+        Some(tokio::task::block_in_place(|| {
+            stara
+                .iter()
+                .filter(|w| w.md5.as_deref().is_none_or(|m| md5_pliku(&katalog.join(&w.sciezka)).ok().as_deref() != Some(m)))
+                .map(|w| w.sciezka.clone())
+                .collect()
+        }))
+    } else {
+        None
+    };
     gotowy_plan(&Plan {
         tytul: d.tytul.clone(),
         katalog: katalog.clone(),
         wersja: inst.wersja.clone(),
-        do_pobrania: inst.rozmiar,
+        // naprawa korzysta z instalatora zachowanego w ~/.cache/opengalaxy/instalatory
+        do_pobrania: if do_naprawy.is_some() { 0 } else { inst.rozmiar },
         rozmiar: inst.rozmiar,
-        plikow: inst.pliki.len(),
+        plikow: stara.len().max(inst.pliki.len()),
         pominiete_zaleznosci: vec![],
+        do_zapisania: do_naprawy.as_ref().map(|s| s.len()).unwrap_or(stara.len().max(1)),
+        do_usuniecia: 0,
     });
     let pamiec = sciezki::pamiec_podreczna()?.join("instalatory");
     let mut sciezki_inst = Vec::new();
@@ -709,7 +926,14 @@ pub async fn instaluj_linux(
             .and_then(|mut s| s.next_back().map(String::from))
             .unwrap_or_else(|| format!("{product_id}.sh"));
         let cel = pamiec.join(&nazwa);
-        pobierz_do_pliku(k, url, &cel, &postep).await?;
+        if do_naprawy.as_ref().is_some_and(|s| s.is_empty()) {
+            // wszystko w porządku – nie pobieramy
+            sciezki_inst.push(cel);
+            continue;
+        }
+        if !cel.is_file() || tryb != Tryb::Naprawa {
+            pobierz_do_pliku(k, url, &cel, &postep).await?;
+        }
         if let Some(chk) = dl["checksum"].as_str().filter(|s| !s.is_empty()) {
             let xml = String::from_utf8_lossy(&pobierz_bajty(k, chk).await.unwrap_or_default()).to_string();
             if let Some(m) = xml.split("md5=\"").nth(1).and_then(|s| s.split('"').next()) {
@@ -722,12 +946,19 @@ pub async fn instaluj_linux(
         sciezki_inst.push(cel);
     }
     // MojoSetup: archiwum ZIP doklejone do skryptu; dane gry w data/noarch/
-    let (pliki, bajty) = tokio::task::spawn_blocking({
+    let pominac = do_naprawy.as_ref().is_some_and(|s| s.is_empty());
+    let (pliki, bajty, lista) = tokio::task::spawn_blocking({
         let katalog = katalog.clone();
-        move || -> Result<(u64, u64)> {
+        let do_naprawy = do_naprawy.clone();
+        let stara = stara.clone();
+        move || -> Result<(u64, u64, Vec<WpisPliku>)> {
+            if pominac {
+                return Ok((stara.len() as u64, stara.iter().map(|w| w.rozmiar).sum(), stara));
+            }
             let f = fs::File::open(&sciezki_inst[0])?;
             let mut z = zip::ZipArchive::new(f).context("instalator nie zawiera archiwum ZIP")?;
             let (mut n, mut b) = (0u64, 0u64);
+            let mut lista = Vec::new();
             for i in 0..z.len() {
                 let mut e = z.by_index(i)?;
                 let Some(nazwa) = e.enclosed_name() else { continue };
@@ -735,7 +966,18 @@ pub async fn instaluj_linux(
                 if rel.as_os_str().is_empty() {
                     continue;
                 }
+                let rel_s = rel.to_string_lossy().to_string();
                 let cel = katalog.join(rel);
+                if let Some(dn) = &do_naprawy {
+                    if !e.is_dir() && !dn.contains(&rel_s) {
+                        if let Some(w) = stara.iter().find(|w| w.sciezka == rel_s) {
+                            lista.push(w.clone());
+                            n += 1;
+                            b += w.rozmiar;
+                        }
+                        continue;
+                    }
+                }
                 if e.is_dir() {
                     fs::create_dir_all(&cel)?;
                     continue;
@@ -750,18 +992,29 @@ pub async fn instaluj_linux(
                     std::os::unix::fs::symlink(t, &cel)?;
                     continue;
                 }
-                let mut o = fs::File::create(&cel)?;
-                b += std::io::copy(&mut e, &mut o)?;
+                let mut dane = Vec::with_capacity(e.size() as usize);
+                e.read_to_end(&mut dane)?;
+                fs::write(&cel, &dane)?;
+                b += dane.len() as u64;
                 if let Some(m) = e.unix_mode() {
                     use std::os::unix::fs::PermissionsExt;
                     fs::set_permissions(&cel, fs::Permissions::from_mode(m & 0o7777))?;
                 }
+                lista.push(WpisPliku { sciezka: rel_s, rozmiar: dane.len() as u64, fragmenty: vec![], md5: Some(hex_md5(&dane)) });
                 n += 1;
             }
-            Ok((n, b))
+            // pliki starej wersji, których nowa nie ma
+            if do_naprawy.is_none() {
+                let nowe: std::collections::HashSet<&str> = lista.iter().map(|w| w.sciezka.as_str()).collect();
+                for w in stara.iter().filter(|w| !nowe.contains(w.sciezka.as_str())) {
+                    let _ = fs::remove_file(katalog.join(&w.sciezka));
+                }
+            }
+            Ok((n, b, lista))
         }
     })
     .await??;
+    zapisz_liste(&katalog, &lista)?;
     let z = ZnacznikInstalacji {
         product_id: product_id.into(),
         tytul: d.tytul,
@@ -776,6 +1029,65 @@ pub async fn instaluj_linux(
     fs::write(katalog.join(PLIK_ZNACZNIKA), serde_json::to_vec_pretty(&z)?)?;
     crate::uruchamianie::zarejestruj(&z.product_id, &z.system, &katalog)?;
     Ok(z)
+}
+
+/// Odinstalowanie: usuwa pliki z listy instalacji, znaczniki i puste katalogi; pliki dopisane przez grę
+/// (zapisy, konfiguracja) zostają, chyba że `wszystko`. Zwraca (usunięte, pozostawione).
+pub fn odinstaluj(gra: &crate::uruchamianie::Zainstalowana, wszystko: bool) -> Result<(usize, Vec<PathBuf>)> {
+    let k = &gra.katalog;
+    if !k.join(PLIK_ZNACZNIKA).is_file() {
+        bail!("{} nie wygląda na instalację OpenGalaxy (brak {PLIK_ZNACZNIKA})", k.display());
+    }
+    let mut usuniete = 0;
+    if wszystko {
+        fs::remove_dir_all(k)?;
+        crate::uruchamianie::wyrejestruj(&gra.znacznik.product_id, &gra.znacznik.system)?;
+        return Ok((1, vec![]));
+    }
+    let lista = wczytaj_liste(k);
+    if lista.is_empty() {
+        bail!("brak listy plików ({PLIK_LISTY}) – instalacja sprzed tej wersji OpenGalaxy; użyj --wszystko");
+    }
+    for w in &lista {
+        let p = k.join(&w.sciezka);
+        if p.is_file() || p.is_symlink() {
+            fs::remove_file(&p)?;
+            usuniete += 1;
+        }
+    }
+    for n in [PLIK_LISTY, PLIK_ZNACZNIKA] {
+        let _ = fs::remove_file(k.join(n));
+    }
+    // puste katalogi od najgłębszych
+    let mut katalogi = Vec::new();
+    let mut stos = vec![k.clone()];
+    while let Some(d) = stos.pop() {
+        if let Ok(rd) = fs::read_dir(&d) {
+            for e in rd.flatten().filter(|e| e.path().is_dir() && !e.path().is_symlink()) {
+                stos.push(e.path());
+            }
+        }
+        katalogi.push(d);
+    }
+    katalogi.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+    for d in katalogi {
+        let _ = fs::remove_dir(&d);
+    }
+    let mut zostalo = Vec::new();
+    if k.exists() {
+        let mut stos = vec![k.clone()];
+        while let Some(d) = stos.pop() {
+            for e in fs::read_dir(&d).into_iter().flatten().flatten() {
+                if e.path().is_dir() {
+                    stos.push(e.path());
+                } else {
+                    zostalo.push(e.path());
+                }
+            }
+        }
+    }
+    crate::uruchamianie::wyrejestruj(&gra.znacznik.product_id, &gra.znacznik.system)?;
+    Ok((usuniete, zostalo))
 }
 
 /// Domyślny katalog gier OpenGalaxy: `~/Games/OpenGalaxy`.

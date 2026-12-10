@@ -168,3 +168,16 @@ Kolejność (GalaxyClient przez GnuTLS; wszystkie z X-Instance/X-Visit, część
   statystyka: `POST …/stats/{id}` `{"value": n}`; kasowanie wszystkich: `DELETE …/achievements`, `DELETE …/stats`.
 - **Weryfikacja OpenGalaxy**: Prison Architect pod GE-Protonem z `og graj` – ta sama sekwencja wiadomości co z GOG Galaxy,
   GET_USER_ACHIEVEMENTS_RESPONSE 4943 B jak w nagraniu Galaxy; gra nie zgłasza już błędu GalaxyService.
+
+## 10. Aktualizacja, sprawdzanie plików, odinstalowanie (OpenGalaxy)
+- Każda instalacja zapisuje `.opengalaxy-pliki.json`: ścieżka, rozmiar i (content-system) md5+rozmiar kolejnych fragmentów
+  albo (instalator linuksowy) md5 całego pliku.
+- **Aktualizacja** (`og aktualizacje`, `og aktualizuj`): content-system – najnowszy publiczny build gen. 2 kontra `build_id` w znaczniku;
+  pobierane są tylko pliki o innej liście fragmentów, pliki nieobecne w nowym buildzie są usuwane. Wersja linuksowa – nowa wersja
+  instalatora → rozpakowanie całości i usunięcie zbędnych plików.
+  Sprawdzone: Prison Architect The_Jailhouse101 → 102: 8 z 25 plików (390,8 MB), wynik identyczny (MD5) z czystą instalacją 102.
+  GOG Galaxy pobiera przy aktualizacji łatki binarne (content-system `patches`, xdelta) – do nagrania (R5); OpenGalaxy na razie pobiera całe zmienione pliki.
+- **Sprawdzanie plików** (`og sprawdz`): md5 każdego fragmentu (content-system) albo całego pliku (linux); uszkodzone lub brakujące pliki
+  są pobierane ponownie (linux: rozpakowywane z zachowanego instalatora). Pliki `save\…` z flagą `support` nie są nadpisywane.
+- **Odinstalowanie** (`og odinstaluj [--wszystko]`): usuwa pliki z listy i puste katalogi; pliki utworzone przez grę zostają i są wypisywane.
+- `og zainstaluj --build <id>` instaluje wskazany (np. starszy) build; `og systemy --buildy` pokazuje listę.

@@ -34,6 +34,9 @@ enum Polecenie {
     Systemy {
         /// Id produktu, klucz (gog_…) albo fragment tytułu.
         gra: String,
+        /// Pokaż wszystkie buildy (id do `og zainstaluj --build`).
+        #[arg(long)]
+        buildy: bool,
     },
     /// Zainstaluj grę.
     Zainstaluj {
@@ -48,6 +51,33 @@ enum Polecenie {
         /// Katalog bazowy (domyślnie ~/Games/OpenGalaxy).
         #[arg(long)]
         katalog: Option<std::path::PathBuf>,
+        /// Konkretny build (id z `og systemy --buildy`), np. starsza wersja; tylko windows/osx.
+        #[arg(long)]
+        build: Option<String>,
+    },
+    /// Sprawdź, które zainstalowane gry mają nowszą wersję.
+    Aktualizacje,
+    /// Zaktualizuj grę (pobiera tylko zmienione pliki).
+    Aktualizuj {
+        /// Gra; bez niej – wszystkie z dostępną aktualizacją.
+        gra: Option<String>,
+        #[arg(long)]
+        system: Option<String>,
+    },
+    /// Sprawdź pliki gry (MD5) i pobierz ponownie uszkodzone lub brakujące.
+    Sprawdz {
+        gra: String,
+        #[arg(long)]
+        system: Option<String>,
+    },
+    /// Odinstaluj grę (pliki z instalacji; zapisy i pliki gry zostają, chyba że --wszystko).
+    Odinstaluj {
+        gra: String,
+        #[arg(long)]
+        system: Option<String>,
+        /// Usuń cały katalog gry, także zapisy i konfigurację.
+        #[arg(long)]
+        wszystko: bool,
     },
     /// Zainstalowane gry.
     Zainstalowane,
@@ -146,9 +176,32 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Polecenie::Ja => ja().await,
-        Polecenie::Systemy { gra } => systemy(&gra).await,
-        Polecenie::Zainstaluj { gra, system, jezyk, katalog } => zainstaluj(&gra, system, &jezyk, katalog).await,
+        Polecenie::Systemy { gra, buildy } => systemy(&gra, buildy).await,
+        Polecenie::Zainstaluj { gra, system, jezyk, katalog, build } => zainstaluj(&gra, system, &jezyk, katalog, build).await,
         Polecenie::Zainstalowane => zainstalowane(),
+        Polecenie::Aktualizacje => aktualizacje().await,
+        Polecenie::Aktualizuj { gra, system } => aktualizuj(gra, system.as_deref()).await,
+        Polecenie::Sprawdz { gra, system } => {
+            let g = og_core::uruchamianie::znajdz(&gra, system.as_deref())?;
+            wykonaj_na_grze(&Klient::z_dysku()?, &g, og_core::instalacja::Tryb::Naprawa).await
+        }
+        Polecenie::Odinstaluj { gra, system, wszystko } => {
+            let g = og_core::uruchamianie::znajdz(&gra, system.as_deref())?;
+            let (n, zostalo) = og_core::instalacja::odinstaluj(&g, wszystko)?;
+            if wszystko {
+                println!("Usunięto {} ({}) w całości: {}", g.znacznik.tytul, g.znacznik.system, g.katalog.display());
+            } else {
+                println!("Odinstalowano {} ({}): usunięto {n} plików.", g.znacznik.tytul, g.znacznik.system);
+                if !zostalo.is_empty() {
+                    println!("Zostały pliki utworzone przez grę ({}), np. zapisy – w {}:", zostalo.len(), g.katalog.display());
+                    for p in zostalo.iter().take(10) {
+                        println!("  {}", p.strip_prefix(&g.katalog).unwrap_or(p).display());
+                    }
+                    println!("Usuń je ręcznie albo: og odinstaluj … --wszystko (przed odinstalowaniem).");
+                }
+            }
+            Ok(())
+        }
         Polecenie::Runnery => runnery(),
         Polecenie::Graj { gra, system, runner, zadanie, gamemode, mangohud, dosbox, zapamietaj, sucho } => {
             graj(&gra, system.as_deref(), runner, dosbox, zadanie.as_deref(), gamemode, mangohud, zapamietaj, sucho).await
@@ -293,7 +346,7 @@ fn mb(b: u64) -> String {
     format!("{:.1} MB", b as f64 / 1_048_576.0)
 }
 
-async fn systemy(gra: &str) -> Result<()> {
+async fn systemy(gra: &str, wszystkie_buildy: bool) -> Result<()> {
     use og_core::instalacja;
     let k = Klient::z_dysku()?;
     let (id, _) = id_gry(&k, gra).await?;
@@ -307,6 +360,13 @@ async fn systemy(gra: &str) -> Result<()> {
             None => println!("  content-system {s:<8} brak"),
         }
     }
+    if wszystkie_buildy {
+        for s in ["windows", "osx"] {
+            for b in &d.buildy[s] {
+                println!("    {s:<8} build {:<20} {:<24} gen. {} {}{}", b.build_id, b.wersja, b.generacja, b.data.get(..10).unwrap_or(""), if b.publiczny { "" } else { " (niepubliczny)" });
+            }
+        }
+    }
     for i in &d.instalatory {
         println!("  instalator {:<8} {:<3} {:<22} {}", i.system, i.jezyk, i.wersja, mb(i.rozmiar));
     }
@@ -318,7 +378,7 @@ async fn systemy(gra: &str) -> Result<()> {
     Ok(())
 }
 
-async fn zainstaluj(gra: &str, system: Option<String>, jezyk: &str, katalog: Option<std::path::PathBuf>) -> Result<()> {
+async fn zainstaluj(gra: &str, system: Option<String>, jezyk: &str, katalog: Option<std::path::PathBuf>, build: Option<String>) -> Result<()> {
     use og_core::instalacja::{self, Postep, System};
     let k = Klient::z_dysku()?;
     let (id, _) = id_gry(&k, gra).await?;
@@ -370,7 +430,10 @@ async fn zainstaluj(gra: &str, system: Option<String>, jezyk: &str, katalog: Opt
     let t0 = std::time::Instant::now();
     let z = match s {
         System::Linux => instalacja::instaluj_linux(&k, &id, jezyk, &baza, postep.clone(), plan).await,
-        _ => instalacja::instaluj_v2(&k, &id, s, jezyk, &baza, postep.clone(), plan).await,
+        _ => match &build {
+            Some(b) => instalacja::instaluj_v2_build(&k, &id, s, jezyk, &baza, b, postep.clone(), plan).await,
+            None => instalacja::instaluj_v2(&k, &id, s, jezyk, &baza, postep.clone(), plan).await,
+        },
     };
     raport.abort();
     let z = z?;
@@ -650,5 +713,88 @@ async fn osiagniecia(gra: &str) -> Result<()> {
             data.unwrap_or_else(|| a["description"].as_str().unwrap_or("").to_string())
         );
     }
+    Ok(())
+}
+
+async fn aktualizacje() -> Result<()> {
+    let k = Klient::z_dysku()?;
+    let gry = og_core::uruchamianie::zainstalowane();
+    let mut ile = 0;
+    for g in &gry {
+        match og_core::instalacja::dostepna_aktualizacja(&k, g).await {
+            Ok(Some(w)) => {
+                ile += 1;
+                println!("↑ {} ({}): {} → {}", g.znacznik.tytul, g.znacznik.system, g.znacznik.wersja, w);
+            }
+            Ok(None) => println!("  {} ({}): {} – aktualna", g.znacznik.tytul, g.znacznik.system, g.znacznik.wersja),
+            Err(e) => println!("? {} ({}): {e:#}", g.znacznik.tytul, g.znacznik.system),
+        }
+    }
+    println!("Aktualizacji: {ile} (og aktualizuj).");
+    Ok(())
+}
+
+async fn aktualizuj(gra: Option<String>, system: Option<&str>) -> Result<()> {
+    use og_core::{instalacja, uruchamianie as u};
+    let k = Klient::z_dysku()?;
+    let gry: Vec<u::Zainstalowana> = match gra {
+        Some(g) => vec![u::znajdz(&g, system)?],
+        None => u::zainstalowane(),
+    };
+    for g in &gry {
+        match instalacja::dostepna_aktualizacja(&k, g).await? {
+            Some(w) => {
+                println!("{} ({}): {} → {w}", g.znacznik.tytul, g.znacznik.system, g.znacznik.wersja);
+                wykonaj_na_grze(&k, g, instalacja::Tryb::Aktualizacja).await?;
+            }
+            None => println!("{} ({}): aktualna ({}).", g.znacznik.tytul, g.znacznik.system, g.znacznik.wersja),
+        }
+    }
+    Ok(())
+}
+
+/// Aktualizacja albo naprawa z paskiem postępu.
+async fn wykonaj_na_grze(k: &Klient, g: &og_core::uruchamianie::Zainstalowana, tryb: og_core::instalacja::Tryb) -> Result<()> {
+    use og_core::instalacja::{self, Postep, Tryb};
+    let postep = Postep::default();
+    let calosc = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let (p2, c2) = (postep.clone(), calosc.clone());
+    let raport = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let c = c2.load(std::sync::atomic::Ordering::Relaxed);
+            if c > 0 {
+                eprint!("\r  pobrano {} / {} ({:.0}%)   ", mb(p2.bajty()), mb(c), p2.bajty() as f64 * 100.0 / c as f64);
+            }
+        }
+    });
+    if tryb == Tryb::Naprawa {
+        println!("Sprawdzam pliki {} ({})…", g.znacznik.tytul, g.znacznik.system);
+    }
+    let plan = |p: &instalacja::Plan| {
+        calosc.store(p.do_pobrania, std::sync::atomic::Ordering::Relaxed);
+        println!(
+            "  {} {}: plików {}, do zapisania {}, do usunięcia {}, do pobrania {}",
+            p.tytul,
+            p.wersja,
+            p.plikow,
+            p.do_zapisania,
+            p.do_usuniecia,
+            mb(p.do_pobrania)
+        );
+    };
+    let t0 = std::time::Instant::now();
+    let z = instalacja::aktualizuj(k, g, tryb, postep.clone(), plan).await;
+    raport.abort();
+    let z = z?;
+    eprintln!();
+    println!(
+        "Gotowe w {:.0} s: {} {} – {} plików, {}.",
+        t0.elapsed().as_secs_f64(),
+        z.tytul,
+        z.wersja,
+        z.pliki,
+        mb(z.bajty)
+    );
     Ok(())
 }
