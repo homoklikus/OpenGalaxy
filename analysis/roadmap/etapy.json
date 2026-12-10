@@ -64,10 +64,10 @@
   "tor": "Rozbiór GOG Galaxy",
   "nazwa": "Granie",
   "zakres": "start gry, czas gry, chmura, osiągnięcia",
-  "postep": 10,
-  "stan": "do zrobienia",
+  "postep": 45,
+  "stan": "w toku",
   "bramka": "Nagrane uruchomienie gry z SDK: osiągnięcia, czas gry, zapisy w chmurze",
-  "gdzie": "Czas gry i ostatnie uruchomienia rozpracowane (gameplay external_game_time_stats); sesje gry i osiągnięcia jeszcze nie"
+  "gdzie": "Nagrane dwie sesje EoB w Galaxy: obecność (presence.gog.com), zgłoszenie sesji (gameplay …/sessions, przyrost w pełnych minutach), token gry i lista cloudstorage przed/po grze. Brakuje: lokalizacji zapisów (remote-config), wysyłania zapisów, SDK/osiągnięć."
  },
  {
   "etap": "R7",
@@ -123,11 +123,11 @@
   "etap": "I4",
   "tor": "Implementacja OpenGalaxy",
   "nazwa": "Granie",
-  "zakres": "start gry, czas gry, chmura, SDK",
-  "postep": 0,
-  "stan": "do zrobienia",
+  "zakres": "start gry (Wine/Proton/DOSBox), czas gry, chmura, SDK",
+  "postep": 50,
+  "stan": "w toku",
   "bramka": "Gra startuje, czas gry i zapisy w chmurze się synchronizują, osiągnięcia działają",
-  "gdzie": "Nie zaczęte"
+  "gdzie": "og graj (commity fa68f9d, 3bdda94): runnery jak w Lutrisie (systemowe wine, Lutris, Steam, GE-Proton domyślnie, prefiks per gra), EoB Windows startuje przez GE-Proton. Czas gry zgłaszany do GOG i doliczany na koncie (2 → 4 min). Obecność opcjonalna. Brakuje: zapisów w chmurze, osiągnięć/SDK, DOSBox dla wersji linux (stary wbudowany)."
  },
  {
   "etap": "I5",
