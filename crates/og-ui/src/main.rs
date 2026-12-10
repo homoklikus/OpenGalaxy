@@ -1266,6 +1266,21 @@ fn t_zdarzenie_znajomych(klucz: &str) -> String {
     }
 }
 
+/// Po oddaniu wskaźnika menedżerowi okien (przeciąganie, zmiana rozmiaru) zwolnienie przycisku
+/// myszy nie dociera już do aplikacji. Bez tego Slint uważałby przycisk za wciąż wciśnięty
+/// i kierował wszystkie kolejne kliknięcia do paska tytułu – okno przestawałoby reagować.
+fn zwolnij_wskaznik(ok: &Okno) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let o = ok.as_weak();
+    slint::Timer::single_shot(Duration::from_millis(1), move || {
+        if let Some(ok) = o.upgrade() {
+            let w = ok.window();
+            w.dispatch_event(WindowEvent::PointerReleased { position: slint::LogicalPosition::new(-1.0, -1.0), button: PointerEventButton::Left });
+            w.dispatch_event(WindowEvent::PointerExited);
+        }
+    });
+}
+
 fn opis_stanu(s: &str) -> &'static str {
     match s {
         "online" => t("online"),
@@ -2199,6 +2214,7 @@ fn main() -> Result<()> {
                 ok.window().with_winit_window(|w| {
                     let _ = w.drag_window();
                 });
+                zwolnij_wskaznik(&ok);
             }
         });
         let o = okno.as_weak();
@@ -2237,6 +2253,7 @@ fn main() -> Result<()> {
                 ok.window().with_winit_window(|w| {
                     let _ = w.drag_resize_window(kierunek);
                 });
+                zwolnij_wskaznik(&ok);
             }
         });
         // stan maksymalizacji może zmienić też system (np. skrót klawiszowy)
