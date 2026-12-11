@@ -157,7 +157,7 @@
     "postep": 100,
     "stan": "zrobione",
     "bramka": "Pierwsza wersja przenośna do pobrania z GitHuba",
-    "gdzie": "Wydanie v0.1.0 (9341e73): OpenGalaxy-x86_64.AppImage i tar.gz z sumami SHA-256, budowane przez GitHub Actions na Ubuntu 22.04 (glibc 2.35). Tryb przenośny: config/, cache/, data/, Games/ i Installers/ obok pliku AppImage; og w środku (./OpenGalaxy-x86_64.AppImage og …); samoaktualizacja podmienia plik AppImage. Galeria zrzutów i informacja o nieoficjalnym kliencie w README."
+    "gdzie": "Wydanie v0.1.0 (9341e73): OpenGalaxy-x86_64.AppImage i tar.gz z sumami SHA-256, budowane przez GitHub Actions na Ubuntu 22.04 (glibc 2.35). Tryb przenośny: config/, cache/, data/, Games/ i Installers/ obok pliku AppImage; og w środku (./OpenGalaxy-x86_64.AppImage og …); samoaktualizacja podmienia plik AppImage. Galeria zrzutów i informacja o nieoficjalnym kliencie w README. Wydanie v0.2.0 (f6fd4fd): kopia instalatorów, łatki xdelta, tabele wyników, poprawki; AppImage z GitHuba sprawdzony (suma SHA-256, og, interfejs)."
   },
   {
     "etap": "I8",
