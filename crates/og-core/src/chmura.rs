@@ -346,11 +346,10 @@ fn pliki_lokalne(katalog: &Path) -> Vec<(String, PathBuf)> {
             let p = e.path();
             if p.is_dir() {
                 stos.push(p);
-            } else if p.is_file() && !p.to_string_lossy().contains(".og-konflikt-") {
-                if let Ok(rel) = p.strip_prefix(katalog) {
+            } else if p.is_file() && !p.to_string_lossy().contains(".og-konflikt-")
+                && let Ok(rel) = p.strip_prefix(katalog) {
                     v.push((rel.to_string_lossy().replace('\\', "/"), p));
                 }
-            }
         }
     }
     v
@@ -501,6 +500,32 @@ fn teraz() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
+// ---------------------------------------------------------------- gra zainstalowana przez OpenGalaxy
+
+/// Połączenie z chmurą i lokalizacje zapisów zainstalowanej gry (wersja Windows).
+pub async fn dla_gry(k: &Klient, gra: &crate::uruchamianie::Zainstalowana) -> Result<(Chmura, Vec<Lokalizacja>)> {
+    use crate::instalacja::{self, System};
+    let z = &gra.znacznik;
+    let (s, platforma) = match z.system.as_str() {
+        "windows" => (System::Windows, "Windows"),
+        inny => bail!(
+            "zapisy w chmurze GOG opisują ścieżki wersji Windows i macOS; dla wersji „{inny}” OpenGalaxy ich nie synchronizuje"
+        ),
+    };
+    let (cid, sekret) = instalacja::dane_klienta(k, &z.product_id, s, z.build_id.as_deref()).await?;
+    let wzory = lokalizacje_zdalne(k, &cid, platforma).await?;
+    let pref = crate::uruchamianie::katalog_prefiksu(&z.product_id)?;
+    let drive_c = [pref.join("pfx/drive_c"), pref.join("drive_c")].into_iter().find(|p| p.is_dir());
+    let lok = wzory
+        .into_iter()
+        .map(|(nazwa, wzor)| {
+            let katalog = rozwin(&wzor, &gra.katalog, drive_c.as_deref());
+            Lokalizacja { nazwa, wzor, katalog }
+        })
+        .collect();
+    Ok((Chmura::polacz(k, &cid, &sekret).await?, lok))
+}
+
 #[cfg(test)]
 mod testy {
     use super::*;
@@ -530,30 +555,4 @@ mod testy {
         assert_eq!(rozwin("<?SAVED_GAMES?>/X", g, None), None);
         assert_eq!(sciezka_url("saves/A B.SAV"), "saves/A%20B.SAV");
     }
-}
-
-// ---------------------------------------------------------------- gra zainstalowana przez OpenGalaxy
-
-/// Połączenie z chmurą i lokalizacje zapisów zainstalowanej gry (wersja Windows).
-pub async fn dla_gry(k: &Klient, gra: &crate::uruchamianie::Zainstalowana) -> Result<(Chmura, Vec<Lokalizacja>)> {
-    use crate::instalacja::{self, System};
-    let z = &gra.znacznik;
-    let (s, platforma) = match z.system.as_str() {
-        "windows" => (System::Windows, "Windows"),
-        inny => bail!(
-            "zapisy w chmurze GOG opisują ścieżki wersji Windows i macOS; dla wersji „{inny}” OpenGalaxy ich nie synchronizuje"
-        ),
-    };
-    let (cid, sekret) = instalacja::dane_klienta(k, &z.product_id, s, z.build_id.as_deref()).await?;
-    let wzory = lokalizacje_zdalne(k, &cid, platforma).await?;
-    let pref = crate::uruchamianie::katalog_prefiksu(&z.product_id)?;
-    let drive_c = [pref.join("pfx/drive_c"), pref.join("drive_c")].into_iter().find(|p| p.is_dir());
-    let lok = wzory
-        .into_iter()
-        .map(|(nazwa, wzor)| {
-            let katalog = rozwin(&wzor, &gra.katalog, drive_c.as_deref());
-            Lokalizacja { nazwa, wzor, katalog }
-        })
-        .collect();
-    Ok((Chmura::polacz(k, &cid, &sekret).await?, lok))
 }

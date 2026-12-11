@@ -84,7 +84,7 @@ pub async fn wiadomosci(k: &Klient, pokoj: &str, przed: Option<&str>) -> Result<
     }
     let v: Value = k.get_json(&url).await?;
     let mut l: Vec<Wiadomosc> = v["items"].as_array().into_iter().flatten().map(wiadomosc).collect();
-    l.sort_by(|a, b| a.data.cmp(&b.data));
+    l.sort_by_key(|a| a.data);
     Ok(l)
 }
 

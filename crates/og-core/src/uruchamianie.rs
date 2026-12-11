@@ -41,25 +41,39 @@ fn wczytaj_rejestr() -> BTreeMap<String, PathBuf> {
         .unwrap_or_default()
 }
 
-/// Dopisuje grę do rejestru (wołane po instalacji); klucz `{id}:{system}`, bo gra może być w kilku wersjach.
-pub fn zarejestruj(id: &str, system: &str, katalog: &Path) -> Result<()> {
-    let mut r = wczytaj_rejestr();
-    r.insert(format!("{id}:{system}"), katalog.to_path_buf());
+fn zapisz_rejestr(r: &BTreeMap<String, PathBuf>) -> Result<()> {
     let p = plik_rejestru()?;
     fs::create_dir_all(p.parent().unwrap())?;
-    fs::write(p, serde_json::to_vec_pretty(&r)?)?;
+    fs::write(p, serde_json::to_vec_pretty(r)?)?;
     Ok(())
 }
 
-/// Usuwa grę z rejestru (po odinstalowaniu).
-pub fn wyrejestruj(id: &str, system: &str) -> Result<()> {
+fn ten_sam(a: &Path, b: &Path) -> bool {
+    fs::canonicalize(a).unwrap_or_else(|_| a.to_path_buf()) == fs::canonicalize(b).unwrap_or_else(|_| b.to_path_buf())
+}
+
+/// Dopisuje grę do rejestru (wołane po instalacji); klucz `{id}:{system}`, bo gra może być w kilku wersjach.
+/// Gdy pod tym kluczem jest już inna, nadal istniejąca instalacja (np. druga kopia w innym katalogu),
+/// zostaje pod kluczem `{id}:{system}:{n}` – nie znika z listy zainstalowanych.
+pub fn zarejestruj(id: &str, system: &str, katalog: &Path) -> Result<()> {
     let mut r = wczytaj_rejestr();
-    r.remove(&format!("{id}:{system}"));
-    r.remove(id);
-    let p = plik_rejestru()?;
-    fs::create_dir_all(p.parent().unwrap())?;
-    fs::write(p, serde_json::to_vec_pretty(&r)?)?;
-    Ok(())
+    let klucz = format!("{id}:{system}");
+    // ten sam katalog pod innym kluczem – usuwamy duplikat
+    r.retain(|k, v| k == &klucz || !ten_sam(v, katalog));
+    if let Some(stary) = r.get(&klucz).cloned()
+        && !ten_sam(&stary, katalog) && wczytaj_znacznik(&stary).is_some() {
+            let wolny = (2..).map(|n| format!("{klucz}:{n}")).find(|k| !r.contains_key(k)).unwrap();
+            r.insert(wolny, stary);
+        }
+    r.insert(klucz, katalog.to_path_buf());
+    zapisz_rejestr(&r)
+}
+
+/// Usuwa z rejestru instalację z danego katalogu (po odinstalowaniu); inne kopie tej gry zostają.
+pub fn wyrejestruj(katalog: &Path) -> Result<()> {
+    let mut r = wczytaj_rejestr();
+    r.retain(|_, v| !ten_sam(v, katalog));
+    zapisz_rejestr(&r)
 }
 
 pub(crate) fn wczytaj_znacznik(katalog: &Path) -> Option<ZnacznikInstalacji> {
@@ -69,11 +83,10 @@ pub(crate) fn wczytaj_znacznik(katalog: &Path) -> Option<ZnacznikInstalacji> {
 /// Zainstalowane gry: z rejestru oraz z podkatalogów domyślnej biblioteki (`~/Games/OpenGalaxy`).
 pub fn zainstalowane() -> Vec<Zainstalowana> {
     let mut katalogi: Vec<PathBuf> = wczytaj_rejestr().into_values().collect();
-    if let Ok(baza) = crate::instalacja::katalog_domyslny() {
-        if let Ok(rd) = fs::read_dir(baza) {
+    if let Ok(baza) = crate::instalacja::katalog_domyslny()
+        && let Ok(rd) = fs::read_dir(baza) {
             katalogi.extend(rd.flatten().map(|e| e.path()));
         }
-    }
     let mut wynik: BTreeMap<PathBuf, Zainstalowana> = BTreeMap::new();
     for k in katalogi {
         let kan = fs::canonicalize(&k).unwrap_or(k);
@@ -82,7 +95,7 @@ pub fn zainstalowane() -> Vec<Zainstalowana> {
         }
     }
     let mut v: Vec<_> = wynik.into_values().collect();
-    v.sort_by(|a, b| a.znacznik.tytul.to_lowercase().cmp(&b.znacznik.tytul.to_lowercase()));
+    v.sort_by_key(|a| a.znacznik.tytul.to_lowercase());
     v
 }
 
@@ -304,7 +317,7 @@ pub struct InfoGry {
 pub fn info_gry(katalog: &Path, id: &str) -> Result<InfoGry> {
     let p = rozwiaz_sciezke(katalog, &format!("goggame-{id}.info"))
         .with_context(|| format!("brak goggame-{id}.info w {}", katalog.display()))?;
-    Ok(serde_json::from_slice(&fs::read(&p)?).with_context(|| format!("błędny {}", p.display()))?)
+    serde_json::from_slice(&fs::read(&p)?).with_context(|| format!("błędny {}", p.display()))
 }
 
 /// Ścieżka Windows (`DOSBOX\dosbox.exe`) względem katalogu gry, z dopasowaniem wielkości liter.

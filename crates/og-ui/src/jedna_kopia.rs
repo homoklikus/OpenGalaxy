@@ -40,11 +40,10 @@ pub fn nasluchuj(g: UnixListener, pokaz: impl Fn() + Send + 'static) {
             let mut s = s;
             let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
             let mut b = [0u8; 16];
-            if let Ok(n) = s.read(&mut b) {
-                if b[..n].starts_with(b"pokaz") {
+            if let Ok(n) = s.read(&mut b)
+                && b[..n].starts_with(b"pokaz") {
                     pokaz();
                 }
-            }
         }
     });
 }

@@ -1058,11 +1058,10 @@ async fn wykonaj_v2(
     // magazyny łatek (podpisane adresy) dla produktów, z których są łatki
     let mut magazyny_latek: HashMap<String, Zrodlo> = HashMap::new();
     for l in latki.values() {
-        if !magazyny_latek.contains_key(&l.produkt) {
-            if let Ok(c) = secure_link_z(k, &l.produkt, "/patches/store").await {
+        if !magazyny_latek.contains_key(&l.produkt)
+            && let Ok(c) = secure_link_z(k, &l.produkt, "/patches/store").await {
                 magazyny_latek.insert(l.produkt.clone(), Zrodlo::Gra(Arc::new(c)));
             }
-        }
     }
     let (zg, zz, ml) = (&z_gry, &z_zal, &magazyny_latek);
     let latki = Arc::new(latki);
@@ -1149,13 +1148,12 @@ fn dekoduj_procenty(s: &str) -> String {
     let mut w = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let Some(Ok(x)) = s.get(i + 1..i + 3).map(|h| u8::from_str_radix(h, 16)) {
+        if b[i] == b'%' && i + 2 < b.len()
+            && let Some(Ok(x)) = s.get(i + 1..i + 3).map(|h| u8::from_str_radix(h, 16)) {
                 w.push(x);
                 i += 3;
                 continue;
             }
-        }
         w.push(b[i]);
         i += 1;
     }
@@ -1308,11 +1306,10 @@ async fn instaluj_linux_w(
         Ok(k) => k.to_path_buf(),
         Err(baza) => katalog_bez_kolizji(baza.join(nazwa_kat.trim()), System::Linux),
     };
-    if tryb == Tryb::Naprawa {
-        if let Some(w) = wersja_obecna.filter(|w| *w != inst.wersja) {
+    if tryb == Tryb::Naprawa
+        && let Some(w) = wersja_obecna.filter(|w| *w != inst.wersja) {
             bail!("zainstalowana wersja {w} nie jest już dostępna (jest {}) – użyj aktualizacji", inst.wersja);
         }
-    }
     let stara = wczytaj_liste(&katalog);
     // naprawa: tylko pliki brakujące albo o innym md5
     let do_naprawy: Option<std::collections::HashSet<String>> = if tryb == Tryb::Naprawa && !stara.is_empty() {
@@ -1391,8 +1388,8 @@ async fn instaluj_linux_w(
                 }
                 let rel_s = rel.to_string_lossy().to_string();
                 let cel = katalog.join(rel);
-                if let Some(dn) = &do_naprawy {
-                    if !e.is_dir() && !dn.contains(&rel_s) {
+                if let Some(dn) = &do_naprawy
+                    && !e.is_dir() && !dn.contains(&rel_s) {
                         if let Some(w) = stara.iter().find(|w| w.sciezka == rel_s) {
                             lista.push(w.clone());
                             n += 1;
@@ -1400,7 +1397,6 @@ async fn instaluj_linux_w(
                         }
                         continue;
                     }
-                }
                 if e.is_dir() {
                     fs::create_dir_all(&cel)?;
                     continue;
@@ -1464,7 +1460,7 @@ pub fn odinstaluj(gra: &crate::uruchamianie::Zainstalowana, wszystko: bool) -> R
     let mut usuniete = 0;
     if wszystko {
         fs::remove_dir_all(k)?;
-        crate::uruchamianie::wyrejestruj(&gra.znacznik.product_id, &gra.znacznik.system)?;
+        crate::uruchamianie::wyrejestruj(&gra.katalog)?;
         return Ok((1, vec![]));
     }
     let lista = wczytaj_liste(k);
@@ -1509,7 +1505,7 @@ pub fn odinstaluj(gra: &crate::uruchamianie::Zainstalowana, wszystko: bool) -> R
             }
         }
     }
-    crate::uruchamianie::wyrejestruj(&gra.znacznik.product_id, &gra.znacznik.system)?;
+    crate::uruchamianie::wyrejestruj(&gra.katalog)?;
     Ok((usuniete, zostalo))
 }
 

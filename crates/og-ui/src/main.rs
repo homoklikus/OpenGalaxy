@@ -71,6 +71,8 @@ struct Stan {
     wyniki_gry: Option<(String, og_core::wyniki::Gra, Vec<og_core::wyniki::Tablica>)>,
     /// nazwy graczy (id konta → nazwa)
     gracze: HashMap<u64, String>,
+    /// id gry, której strona jest otwarta
+    strona_gry: String,
 }
 
 /// Stan strony sklepu.
@@ -291,7 +293,7 @@ fn odswiez_widok(okno: &Okno, stan: &Wspolny) {
             let inst = !w.instalacje.is_empty();
             (filtr == 0 || (filtr == 1 && inst) || (filtr == 2 && !inst) || (filtr == 3 && w.aktualizacja.is_some()))
                 && (szukaj.is_empty() || w.tytul.to_lowercase().contains(&szukaj))
-                && (gatunek.is_empty() || w.gatunki.iter().any(|g| *g == gatunek))
+                && (gatunek.is_empty() || w.gatunki.contains(&gatunek))
         })
         .collect();
     // gatunki: trzy najczęstsze jako filtry, reszta w „Więcej”
@@ -420,11 +422,10 @@ fn powiadom(okno: &Weak<Okno>, tekst: String) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(5));
         let _ = slint::invoke_from_event_loop(move || {
-            if let Some(ok) = o.upgrade() {
-                if ok.get_powiadomienie().as_str() == tekst {
+            if let Some(ok) = o.upgrade()
+                && ok.get_powiadomienie().as_str() == tekst {
                     ok.set_powiadomienie("".into());
                 }
-            }
         });
     });
 }
@@ -886,22 +887,20 @@ async fn wczytaj_tablice(_rt: &tokio::runtime::Handle, k: Arc<Klient>, o: Weak<O
     let moje: u64 = g.uid.parse().unwrap_or(0);
     let (ja, _) = g.wpisy(&k, tab.id, &format!("user={}&count_before=0&count_after=0", g.uid)).await.unwrap_or_default();
     let moj = ja.into_iter().find(|w| w.uid == moje);
-    if let Some(m) = &moj {
-        if !wpisy.iter().any(|w| w.uid == moje) {
+    if let Some(m) = &moj
+        && !wpisy.iter().any(|w| w.uid == moje) {
             wpisy.push(m.clone());
         }
-    }
     // nazwy graczy (z pamięci albo users.gog.com)
     let brak: Vec<u64> = {
         let s = st.lock().unwrap();
         wpisy.iter().map(|w| w.uid).filter(|u| !s.gracze.contains_key(u)).collect()
     };
     for u in brak {
-        if let Ok(v) = k.get_json::<serde_json::Value>(&format!("{}/users/{u}", og_core::stale::USERS)).await {
-            if let Some(n) = v["username"].as_str() {
+        if let Ok(v) = k.get_json::<serde_json::Value>(&format!("{}/users/{u}", og_core::stale::USERS)).await
+            && let Some(n) = v["username"].as_str() {
                 st.lock().unwrap().gracze.insert(u, n.to_string());
             }
-        }
     }
     let wiersze: Vec<WpisWyniku> = {
         let s = st.lock().unwrap();
@@ -919,6 +918,10 @@ async fn wczytaj_tablice(_rt: &tokio::runtime::Handle, k: Arc<Klient>, o: Weak<O
             })
             .collect()
     };
+    let aktualna = st.lock().unwrap().wyniki_gry.as_ref().is_some_and(|(_, _, ts)| ts.get(i as usize).is_some_and(|x| x.id == tab.id));
+    if !aktualna {
+        return;
+    }
     let opis = match &moj {
         Some(m) => tf("{} entries · your rank: {}", &[&razem, &m.miejsce]),
         None if razem == 0 => t("No scores yet.").to_string(),
@@ -956,7 +959,11 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
     okno.set_sg_tablica(0);
     okno.set_sg_wyniki(ModelRc::new(VecModel::from(Vec::<WpisWyniku>::new())));
     okno.set_sg_wyniki_opis("".into());
-    stan.lock().unwrap().wyniki_gry = None;
+    {
+        let mut s = stan.lock().unwrap();
+        s.wyniki_gry = None;
+        s.strona_gry = w.id.clone();
+    }
     if let Some(k) = k.clone().filter(|_| w.gog) {
         // tabele wyników (tylko gry z usługami Galaxy)
         let (o, st, id, h) = (okno.as_weak(), stan.clone(), w.id.clone(), rt.clone());
@@ -968,7 +975,14 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
                 return;
             }
             let nazwy: Vec<SharedString> = tablice.iter().map(|t| SharedString::from(if t.nazwa.is_empty() { &t.klucz } else { &t.nazwa })).collect();
-            st.lock().unwrap().wyniki_gry = Some((id, g, tablice));
+            {
+                let mut s = st.lock().unwrap();
+                // użytkownik zdążył przejść do innej gry
+                if s.strona_gry != id {
+                    return;
+                }
+                s.wyniki_gry = Some((id, g, tablice));
+            }
             let (o2, st2) = (o.clone(), st.clone());
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ok) = o2.upgrade() {
@@ -1027,8 +1041,8 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
             let d: Vec<DlcWiersz> = s.dlc.into_iter().map(|d| DlcWiersz { tytul: d.tytul.into(), posiadane: d.posiadane }).collect();
             ok.set_sg_dlc(ModelRc::new(VecModel::from(d)));
         });
-        if let Some(u) = tlo_url {
-            if let Some(p) = obraz_z_sieci(k.http(), &u).await {
+        if let Some(u) = tlo_url
+            && let Some(p) = obraz_z_sieci(k.http(), &u).await {
                 let o3 = o.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ok) = o3.upgrade() {
@@ -1036,7 +1050,6 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
                     }
                 });
             }
-        }
         use futures::StreamExt;
         let pliki: Vec<Option<PathBuf>> = futures::stream::iter(zrzuty_url.into_iter().take(20))
             .map(|u| {
@@ -1197,8 +1210,8 @@ fn szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, s
     let s = stan.clone();
     rt.spawn(async move {
         // dostępne systemy instalacji
-        if w.gog && w.instalacje.is_empty() {
-            if let Ok(d) = instalacja::dostepnosc(&k, &w.id).await {
+        if w.gog && w.instalacje.is_empty()
+            && let Ok(d) = instalacja::dostepnosc(&k, &w.id).await {
                 let sys: Vec<String> = d.systemy().iter().map(|x| x.cs().to_string()).collect();
                 let o2 = o.clone();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -1209,7 +1222,6 @@ fn szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, s
                     }
                 });
             }
-        }
         // osiągnięcia
         let tekst = if !w.gog {
             t("A game from another platform.").to_string()
@@ -1310,11 +1322,10 @@ fn znajomi_i_pusher(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno
                 if z.temat.starts_with("presence") || z.temat.starts_with("friends") || z.temat.starts_with("chat") {
                     do_odswiezenia = true;
                 }
-                if z.temat.starts_with("chat") {
-                    if let Some((_, pokoj)) = s.lock().unwrap().czat.clone() {
+                if z.temat.starts_with("chat")
+                    && let Some((_, pokoj)) = s.lock().unwrap().czat.clone() {
                         tokio::spawn(wczytaj_rozmowe(k.clone(), o.clone(), s.clone(), pokoj, false));
                     }
-                }
                 // własne wiadomości (z innego urządzenia) i zdarzenia techniczne nie trafiają do listy
                 if let Some((opis, dymek)) = opis {
                     s.lock().unwrap().zdarzenia.push(opis.clone());
@@ -1497,12 +1508,11 @@ fn sklep_widok(okno: &Okno, stan: &Wspolny) {
         okno.set_sklep_baner_tlo(obraz(&sk.okladki.get(&format!("tlo:{}", sk.produkty[b].id)).cloned()));
     }
     let w = okno.get_sklep_wybrany();
-    if w >= 0 {
-        if let Some(p) = sk.produkty.get(w as usize) {
+    if w >= 0
+        && let Some(p) = sk.produkty.get(w as usize) {
             okno.set_sp_posiadana(sk.posiadane.contains(&p.id));
             okno.set_sp_na_liscie(sk.lista_zyczen.contains(&p.id));
         }
-    }
 }
 
 /// Wczytuje stronę katalogu (od nowa albo kolejną) i okładki.
@@ -1559,20 +1569,17 @@ fn sklep_wczytaj(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan:
             if s.sklep.pokolenie != pokolenie {
                 return;
             }
-            match &wynik {
-                Ok(w) => {
-                    if od_nowa {
-                        s.sklep.produkty.clear();
-                    }
-                    s.sklep.produkty.extend(w.produkty.iter().cloned());
-                    s.sklep.strona = strona;
-                    s.sklep.stron = w.stron;
-                    s.sklep.wszystkich = w.wszystkich;
-                    if !w.gatunki.is_empty() && s.sklep.gatunki.is_empty() {
-                        s.sklep.gatunki = w.gatunki.clone();
-                    }
+            if let Ok(w) = &wynik {
+                if od_nowa {
+                    s.sklep.produkty.clear();
                 }
-                Err(_) => {}
+                s.sklep.produkty.extend(w.produkty.iter().cloned());
+                s.sklep.strona = strona;
+                s.sklep.stron = w.stron;
+                s.sklep.wszystkich = w.wszystkich;
+                if !w.gatunki.is_empty() && s.sklep.gatunki.is_empty() {
+                    s.sklep.gatunki = w.gatunki.clone();
+                }
             }
         }
         let blad = wynik.as_ref().err().map(|e| tf("Store: {}", &[&format!("{e:#}")]));
@@ -1660,11 +1667,10 @@ fn sklep_szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &O
         if let Some(plik) = obraz_z_sieci(k.http(), &url).await {
             st.lock().unwrap().sklep.okladki.insert(format!("poz:{id}"), plik.clone());
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ok) = o.upgrade() {
-                    if ok.get_sklep_wybrany() == i {
+                if let Some(ok) = o.upgrade()
+                    && ok.get_sklep_wybrany() == i {
                         ok.set_sp_okladka(obraz(&Some(plik)));
                     }
-                }
             });
         }
     });
@@ -1707,7 +1713,7 @@ fn ikona_argb(png_dane: &[u8]) -> Option<ksni::Icon> {
     if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
         return None;
     }
-    let data = bufor[..info.buffer_size()].chunks_exact(4).flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
+    let data = bufor[..info.buffer_size()].as_chunks::<4>().0.iter().flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
     Some(ksni::Icon { width: info.width as i32, height: info.height as i32, data })
 }
 
@@ -1801,11 +1807,10 @@ fn main() -> Result<()> {
         let _ = slint::set_xdg_app_id("opengalaxy");
         // wersja przenośna niczego nie zapisuje poza swoim katalogiem, chyba że poproszono o --integracja
         let integracja = std::env::args().any(|a| a == "--integracja");
-        if sciezki::katalog_przenosny().is_none() || integracja {
-            if let Err(e) = zainstaluj_integracje_pulpitu() {
+        if (sciezki::katalog_przenosny().is_none() || integracja)
+            && let Err(e) = zainstaluj_integracje_pulpitu() {
                 eprintln!("desktop integration: {e:#}");
             }
-        }
         if integracja {
             // tylko ikona i wpis w menu aplikacji
             return Ok(());
@@ -2125,14 +2130,11 @@ fn main() -> Result<()> {
                 let (o2, st2, w2, h3) = (o.clone(), st.clone(), w.clone(), h2.clone());
                 h2.spawn(async move {
                     let g = w2.instalacje.first().cloned();
-                    match g {
-                        Some(g) => match instalacja::dostepna_aktualizacja(&k, &g).await {
-                            Ok(Some(_)) => do_kolejki(&h3, k, o2, st2, w2, Tryb::Aktualizacja, sys),
-                            Ok(None) => powiadom(&o2, tf("{} is up to date ({}).", &[&w2.tytul, &g.znacznik.wersja])),
-                            Err(e) => powiadom(&o2, tf("Update: {}", &[&format!("{e:#}")])),
-                        },
-                        None => {}
-                    }
+                    if let Some(g) = g { match instalacja::dostepna_aktualizacja(&k, &g).await {
+                        Ok(Some(_)) => do_kolejki(&h3, k, o2, st2, w2, Tryb::Aktualizacja, sys),
+                        Ok(None) => powiadom(&o2, tf("{} is up to date ({}).", &[&w2.tytul, &g.znacznik.wersja])),
+                        Err(e) => powiadom(&o2, tf("Update: {}", &[&format!("{e:#}")])),
+                    } }
                 });
             } else {
                 do_kolejki(&h2, k, o.clone(), st.clone(), w, tryb, sys);
@@ -2292,11 +2294,10 @@ fn main() -> Result<()> {
         let (o, st) = (okno.as_weak(), stan.clone());
         okno.on_zadanie_pauza(move |i| {
             let s = st.lock().unwrap();
-            if let Some(z) = indeks_w_kolejce(&s, i, false).and_then(|i| s.kolejka.get(i)) {
-                if z.stan == StanZad::Pobiera {
+            if let Some(z) = indeks_w_kolejce(&s, i, false).and_then(|i| s.kolejka.get(i))
+                && z.stan == StanZad::Pobiera {
                     z.postep.wstrzymaj(!z.postep.wstrzymane());
                 }
-            }
             drop(s);
             if let Some(ok) = o.upgrade() {
                 odswiez_widok(&ok, &st);
@@ -2332,12 +2333,11 @@ fn main() -> Result<()> {
                 let mut s = st.lock().unwrap();
                 let Some(i) = indeks_w_kolejce(&s, i, false) else { return };
                 // przesuwa oczekujące zadanie przed poprzednie oczekujące
-                if s.kolejka.get(i).is_some_and(|z| z.stan == StanZad::Oczekuje) {
-                    if let Some(j) = (0..i).rev().find(|&j| s.kolejka[j].stan == StanZad::Oczekuje) {
+                if s.kolejka.get(i).is_some_and(|z| z.stan == StanZad::Oczekuje)
+                    && let Some(j) = (0..i).rev().find(|&j| s.kolejka[j].stan == StanZad::Oczekuje) {
                         let z = s.kolejka.remove(i);
                         s.kolejka.insert(j, z);
                     }
-                }
             }
             if let Some(ok) = o.upgrade() {
                 odswiez_widok(&ok, &st);
@@ -2609,11 +2609,10 @@ fn main() -> Result<()> {
             u.powiadomienia_chmura = Some(ok.get_ust_pow_chmura());
             u.strona_startowa = ok.get_ust_start_strona().clamp(0, 2) as u8;
             let autostart = ok.get_ust_autostart() == 1;
-            if autostart != u.autostart {
-                if let Err(e) = ustaw_autostart(autostart) {
+            if autostart != u.autostart
+                && let Err(e) = ustaw_autostart(autostart) {
                     powiadom(&o, tf("Settings: {}", &[&format!("{e:#}")]));
                 }
-            }
             u.autostart = autostart;
             (u.limit_od, u.limit_do) = if ok.get_ust_harmonogram() {
                 (Some(ok.get_ust_limit_od().clamp(0, 23) as u8), Some(ok.get_ust_limit_do().clamp(0, 23) as u8))
@@ -2811,11 +2810,10 @@ fn main() -> Result<()> {
         // start w zasobniku; bez zasobnika okno pokazuje się po chwili
         let (o, zd) = (okno.as_weak(), zasobnik_dziala.clone());
         slint::Timer::single_shot(Duration::from_secs(4), move || {
-            if !zd.load(std::sync::atomic::Ordering::Relaxed) {
-                if let Some(ok) = o.upgrade() {
+            if !zd.load(std::sync::atomic::Ordering::Relaxed)
+                && let Some(ok) = o.upgrade() {
                     let _ = ok.show();
                 }
-            }
         });
     } else {
         okno.show()?;

@@ -668,7 +668,7 @@ impl Usluga {
             UNLOCK_USER_ACHIEVEMENT_REQUEST => {
                 let r = IdAchievementu::decode(b)?;
                 let id = r.achievement_id.context("brak achievement_id")?;
-                let czas = r.time.map(|t| t as i64).unwrap_or_else(|| chrono_teraz());
+                let czas = r.time.map(|t| t as i64).unwrap_or_else(chrono_teraz);
                 let mut g = gra.lock().await;
                 let g = g.as_mut().context("brak AUTH_INFO")?;
                 let cialo = serde_json::json!({ "date_unlocked": crate::chmura::iso_z_czasu(czas) });

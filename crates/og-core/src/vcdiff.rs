@@ -240,11 +240,10 @@ pub fn dekoduj<Z: Read + Seek, C: Write>(roznica: &[u8], zrodlo: &mut Z, cel: &m
         if wyj.len() != dl_okna {
             bail!("okno VCDIFF ma {} bajtów zamiast {dl_okna}", wyj.len());
         }
-        if let Some(sm) = suma {
-            if adler32(&wyj) != sm {
+        if let Some(sm) = suma
+            && adler32(&wyj) != sm {
                 bail!("suma Adler-32 okna VCDIFF się nie zgadza");
             }
-        }
         cel.write_all(&wyj)?;
         razem += wyj.len() as u64;
     }

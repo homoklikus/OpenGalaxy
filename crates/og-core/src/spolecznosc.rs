@@ -110,11 +110,10 @@ pub async fn powiadomienia(k: &Klient) -> Result<Vec<Value>> {
 
 /// Tytuł gry po id produktu (publiczne api.gog.com), do opisu „gra w …”.
 pub async fn tytul_gry(k: &Klient, id: &str) -> Option<String> {
-    if let Ok(v) = k.get_json_publiczny::<Value>(&format!("https://api.gog.com/products/{id}")).await {
-        if let Some(t) = v["title"].as_str() {
+    if let Ok(v) = k.get_json_publiczny::<Value>(&format!("https://api.gog.com/products/{id}")).await
+        && let Some(t) = v["title"].as_str() {
             return Some(t.to_string());
         }
-    }
     // identyfikatory gier spoza sklepu (np. wydania GOTY) – nazwa z gamesdb
     let v: Value = k.get_json_publiczny(&format!("https://gamesdb.gog.com/platforms/gog/external_releases/{id}")).await.ok()?;
     v["title"]["*"].as_str().or(v["title"]["en-US"].as_str()).map(String::from)

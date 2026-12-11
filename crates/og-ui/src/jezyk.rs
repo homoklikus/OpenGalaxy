@@ -113,11 +113,10 @@ pub fn locale_gog() -> &'static str {
 
 /// Translates an English source text.
 pub fn t(s: &'static str) -> &'static str {
-    if polski() {
-        if let Some(x) = katalog().get(s) {
+    if polski()
+        && let Some(x) = katalog().get(s) {
             return x.as_str();
         }
-    }
     s
 }
 

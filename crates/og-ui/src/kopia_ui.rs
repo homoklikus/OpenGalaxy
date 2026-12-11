@@ -197,7 +197,7 @@ fn odswiez_lokalnie(stan: &Wspolny) {
             n
         })
         .collect();
-    wiersze.sort_by(|a, b| a.tytul.to_lowercase().cmp(&b.tytul.to_lowercase()));
+    wiersze.sort_by_key(|a| a.tytul.to_lowercase());
     s.kopia.wiersze = wiersze;
 }
 
@@ -348,7 +348,7 @@ fn sprawdz(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan: &Wspo
                 }
             }
             licznik += 1;
-            if licznik % 6 == 0 {
+            if licznik.is_multiple_of(6) {
                 let (o2, st2) = (o.clone(), st.clone());
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ok) = o2.upgrade() {
@@ -450,11 +450,10 @@ fn do_kolejki(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan: &W
                 }
                 anulowane
             };
-            if let Err(e) = &wynik {
-                if !anulowane {
+            if let Err(e) = &wynik
+                && !anulowane {
                     powiadom(&o, tf("Downloading the backup of {} failed: {}", &[&tytul, &format!("{e:#}")]));
                 }
-            }
             let (o2, st2) = (o.clone(), st.clone());
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ok) = o2.upgrade() {

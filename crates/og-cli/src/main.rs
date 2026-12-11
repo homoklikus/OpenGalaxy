@@ -776,31 +776,25 @@ async fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: O
     let og = og_core::sciezki::UstawieniaOgolne::wczytaj();
     let k = Klient::z_dysku().ok();
     let chmura = og.chmura() && g.znacznik.system == "windows";
-    if chmura {
-        if let Some(k) = &k {
-            if let Err(e) = synchronizuj_chmure(k, &g, og_core::chmura::Tryb::Obie, false, false).await {
+    if chmura
+        && let Some(k) = &k
+            && let Err(e) = synchronizuj_chmure(k, &g, og_core::chmura::Tryb::Obie, false, false).await {
                 eprintln!("Chmura przed grą: {e:#}");
             }
-        }
-    }
-    if og.obecnosc {
-        if let Some(k) = &k {
-            if let Err(e) = og_core::gameplay::ustaw_obecnosc(k, Some(&id)).await {
+    if og.obecnosc
+        && let Some(k) = &k
+            && let Err(e) = og_core::gameplay::ustaw_obecnosc(k, Some(&id)).await {
                 eprintln!("Obecność: {e:#}");
             }
-        }
-    }
-    if g.znacznik.system == "windows" && og.sdk() {
-        if let Some(k) = &k {
+    if g.znacznik.system == "windows" && og.sdk()
+        && let Some(k) = &k {
             uruchom_sdk(k, &g, &ust, &r).await;
         }
-    }
     let s = tokio::task::block_in_place(|| u::uruchom(&plan, &id))?;
-    if og.obecnosc {
-        if let Some(k) = &k {
+    if og.obecnosc
+        && let Some(k) = &k {
             let _ = og_core::gameplay::ustaw_obecnosc(k, None).await;
         }
-    }
     if s.sekundy < 5 {
         eprintln!("Uwaga: gra zakończyła się po {} s – sprawdź komunikaty powyżej.", s.sekundy);
     }
@@ -810,13 +804,11 @@ async fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: O
         s.sekundy % 60,
         s.kod_wyjscia.map(|k| k.to_string()).unwrap_or("-".into())
     );
-    if chmura {
-        if let Some(k) = &k {
-            if let Err(e) = synchronizuj_chmure(k, &g, og_core::chmura::Tryb::Obie, false, false).await {
+    if chmura
+        && let Some(k) = &k
+            && let Err(e) = synchronizuj_chmure(k, &g, og_core::chmura::Tryb::Obie, false, false).await {
                 eprintln!("Chmura po grze: {e:#} – zapisy zostały na dysku, `og chmura` spróbuje ponownie.");
             }
-        }
-    }
     if og.czas_gry() {
         match &k {
             Some(k) => match og_core::gameplay::wyslij_zalegle(k).await {
@@ -1167,7 +1159,7 @@ async fn gry_gog(k: &Klient) -> Result<Vec<(String, String)>> {
         .filter(|g| g.wydanie.platform_id == "gog")
         .filter_map(|g| Some((g.wydanie.external_id.clone(), g.opis.as_ref()?.tytul.clone())))
         .collect();
-    v.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    v.sort_by_key(|a| a.1.to_lowercase());
     Ok(v)
 }
 
