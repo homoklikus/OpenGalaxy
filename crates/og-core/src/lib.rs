@@ -11,6 +11,7 @@ pub mod http;
 pub mod instalacja;
 pub mod kopia;
 pub mod vcdiff;
+pub mod wyniki;
 pub mod konto;
 pub mod peer;
 pub mod pusher;

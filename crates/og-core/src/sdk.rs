@@ -161,7 +161,15 @@ pub mod typ {
     pub const DELETE_USER_ACHIEVEMENTS_RESPONSE: u32 = 30;
     pub const GET_LEADERBOARDS_REQUEST: u32 = 31;
     pub const GET_LEADERBOARDS_RESPONSE: u32 = 32;
+    pub const GET_LEADERBOARD_ENTRIES_GLOBAL_REQUEST: u32 = 33;
+    pub const GET_LEADERBOARD_ENTRIES_AROUND_USER_REQUEST: u32 = 34;
+    pub const GET_LEADERBOARD_ENTRIES_FOR_USERS_REQUEST: u32 = 35;
+    pub const GET_LEADERBOARD_ENTRIES_RESPONSE: u32 = 36;
+    pub const SET_LEADERBOARD_SCORE_REQUEST: u32 = 37;
+    pub const SET_LEADERBOARD_SCORE_RESPONSE: u32 = 38;
     pub const GET_LEADERBOARDS_BY_KEY_REQUEST: u32 = 40;
+    pub const CREATE_LEADERBOARD_REQUEST: u32 = 41;
+    pub const CREATE_LEADERBOARD_RESPONSE: u32 = 42;
     pub const GET_USER_TIME_PLAYED_REQUEST: u32 = 43;
     pub const GET_USER_TIME_PLAYED_RESPONSE: u32 = 44;
     pub const START_GAME_SESSION_REQUEST: u32 = 49;
@@ -176,6 +184,7 @@ pub mod typ {
 const KOD_NIEZAIMPLEMENTOWANE: u32 = 501;
 const KOD_BRAK_AUTORYZACJI: u32 = 401;
 const KOD_BLAD: u32 = 500;
+const KOD_KONFLIKT: u32 = 409;
 const KOD_NIEDOSTEPNE: u32 = 503;
 
 #[derive(Clone, PartialEq, Message)]
@@ -328,6 +337,151 @@ const VALUE_TYPE_FLOAT: i32 = 2;
 const VALUE_TYPE_AVGRATE: i32 = 3;
 
 /// Identyfikator użytkownika w SDK: typ 2 w najwyższym bajcie (nagranie: 0x02b82c8e3f58acd1).
+// tabele wyników (communication_service.proto)
+#[derive(Clone, PartialEq, Message)]
+pub struct LeaderboardDefinition {
+    #[prost(fixed64, optional, tag = "1")]
+    pub leaderboard_id: Option<u64>,
+    #[prost(string, optional, tag = "2")]
+    pub key: Option<String>,
+    #[prost(string, optional, tag = "3")]
+    pub name: Option<String>,
+    #[prost(int32, optional, tag = "4")]
+    pub sort_method: Option<i32>,
+    #[prost(int32, optional, tag = "5")]
+    pub display_type: Option<i32>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct GetLeaderboardsResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub leaderboard_definitions: Vec<LeaderboardDefinition>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct GetLeaderboardsByKeyRequest {
+    #[prost(string, repeated, tag = "1")]
+    pub key: Vec<String>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct GetLeaderboardEntriesGlobalRequest {
+    #[prost(fixed64, optional, tag = "1")]
+    pub leaderboard_id: Option<u64>,
+    #[prost(uint32, optional, tag = "2")]
+    pub range_start: Option<u32>,
+    #[prost(uint32, optional, tag = "3")]
+    pub range_end: Option<u32>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct GetLeaderboardEntriesAroundUserRequest {
+    #[prost(fixed64, optional, tag = "1")]
+    pub leaderboard_id: Option<u64>,
+    #[prost(fixed64, optional, tag = "2")]
+    pub user_id: Option<u64>,
+    #[prost(uint32, optional, tag = "3")]
+    pub count_before: Option<u32>,
+    #[prost(uint32, optional, tag = "4")]
+    pub count_after: Option<u32>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct GetLeaderboardEntriesForUsersRequest {
+    #[prost(fixed64, optional, tag = "1")]
+    pub leaderboard_id: Option<u64>,
+    #[prost(fixed64, repeated, packed = "false", tag = "2")]
+    pub user_ids: Vec<u64>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct LeaderboardEntry {
+    #[prost(uint32, optional, tag = "1")]
+    pub rank: Option<u32>,
+    #[prost(uint32, optional, tag = "2")]
+    pub score: Option<u32>,
+    #[prost(fixed64, optional, tag = "3")]
+    pub user_id: Option<u64>,
+    #[prost(bytes = "vec", optional, tag = "4")]
+    pub details: Option<Vec<u8>>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct GetLeaderboardEntriesResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub leaderboard_entries: Vec<LeaderboardEntry>,
+    #[prost(uint32, optional, tag = "2")]
+    pub leaderboard_entry_total_count: Option<u32>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct SetLeaderboardScoreRequest {
+    #[prost(fixed64, required, tag = "1")]
+    pub leaderboard_id: u64,
+    #[prost(int32, required, tag = "2")]
+    pub score: i32,
+    #[prost(bool, required, tag = "3")]
+    pub force_update: bool,
+    #[prost(bytes = "vec", optional, tag = "4")]
+    pub details: Option<Vec<u8>>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct SetLeaderboardScoreResponse {
+    #[prost(int32, required, tag = "1")]
+    pub score: i32,
+    #[prost(uint32, required, tag = "2")]
+    pub old_rank: u32,
+    #[prost(uint32, required, tag = "3")]
+    pub new_rank: u32,
+    #[prost(uint32, optional, tag = "4")]
+    pub leaderboard_entry_total_count: Option<u32>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct CreateLeaderboardRequest {
+    #[prost(string, optional, tag = "1")]
+    pub key: Option<String>,
+    #[prost(string, optional, tag = "2")]
+    pub name: Option<String>,
+    #[prost(int32, optional, tag = "3")]
+    pub sort_method: Option<i32>,
+    #[prost(int32, optional, tag = "4")]
+    pub display_type: Option<i32>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub struct CreateLeaderboardResponse {
+    #[prost(fixed64, optional, tag = "1")]
+    pub leaderboard_id: Option<u64>,
+}
+
+fn wpisy_sdk(w: Vec<crate::wyniki::Wpis>, razem: u32) -> Vec<u8> {
+    GetLeaderboardEntriesResponse {
+        leaderboard_entries: w
+            .into_iter()
+            .map(|e| LeaderboardEntry {
+                rank: Some(e.miejsce),
+                score: Some(e.wynik as u32),
+                user_id: Some(id_uzytkownika_sdk(e.uid)),
+                details: (!e.szczegoly.is_empty()).then_some(e.szczegoly),
+            })
+            .collect(),
+        leaderboard_entry_total_count: Some(razem),
+    }
+    .encode_to_vec()
+}
+
+fn tablice_sdk(t: Vec<crate::wyniki::Tablica>) -> Vec<u8> {
+    GetLeaderboardsResponse {
+        leaderboard_definitions: t
+            .into_iter()
+            .map(|t| LeaderboardDefinition {
+                leaderboard_id: Some(t.id),
+                key: Some(t.klucz),
+                name: Some(t.nazwa),
+                sort_method: Some(t.sortowanie),
+                display_type: Some(t.wyswietlanie),
+            })
+            .collect(),
+    }
+    .encode_to_vec()
+}
+
+/// Id konta z id użytkownika SDK (bez bajtu typu).
+fn uid_z_sdk(id: u64) -> u64 {
+    id & 0x00ff_ffff_ffff_ffff
+}
+
 pub fn id_uzytkownika_sdk(uid: u64) -> u64 {
     (2u64 << 56) | (uid & 0x00ff_ffff_ffff_ffff)
 }
@@ -607,14 +761,65 @@ impl Usluga {
                 ok(GET_USER_TIME_PLAYED_RESPONSE, GetUserTimePlayedResponse { time_played: Some(minuty) }.encode_to_vec())
             }
             GET_LEADERBOARDS_REQUEST | GET_LEADERBOARDS_BY_KEY_REQUEST => {
-                // tablice wyników – na razie pusta lista definicji
-                ok(GET_LEADERBOARDS_RESPONSE, vec![])
+                let klucze = if h.typ == GET_LEADERBOARDS_BY_KEY_REQUEST { GetLeaderboardsByKeyRequest::decode(b)?.key } else { vec![] };
+                let w = self.wyniki(gra).await?;
+                ok(GET_LEADERBOARDS_RESPONSE, tablice_sdk(w.tablice(&self.klient, &klucze).await?))
+            }
+            GET_LEADERBOARD_ENTRIES_GLOBAL_REQUEST => {
+                let r = GetLeaderboardEntriesGlobalRequest::decode(b)?;
+                let w = self.wyniki(gra).await?;
+                let z = format!("range_start={}&range_end={}", r.range_start.unwrap_or(0), r.range_end.unwrap_or(9));
+                let (e, n) = w.wpisy(&self.klient, r.leaderboard_id.context("brak leaderboard_id")?, &z).await?;
+                ok(GET_LEADERBOARD_ENTRIES_RESPONSE, wpisy_sdk(e, n))
+            }
+            GET_LEADERBOARD_ENTRIES_AROUND_USER_REQUEST => {
+                let r = GetLeaderboardEntriesAroundUserRequest::decode(b)?;
+                let w = self.wyniki(gra).await?;
+                let uid = r.user_id.map(uid_z_sdk).map(|u| u.to_string()).unwrap_or_else(|| w.uid.clone());
+                let z = format!("user={uid}&count_before={}&count_after={}", r.count_before.unwrap_or(0), r.count_after.unwrap_or(0));
+                let (e, n) = w.wpisy(&self.klient, r.leaderboard_id.context("brak leaderboard_id")?, &z).await?;
+                ok(GET_LEADERBOARD_ENTRIES_RESPONSE, wpisy_sdk(e, n))
+            }
+            GET_LEADERBOARD_ENTRIES_FOR_USERS_REQUEST => {
+                let r = GetLeaderboardEntriesForUsersRequest::decode(b)?;
+                let w = self.wyniki(gra).await?;
+                let ids: Vec<String> = r.user_ids.iter().map(|u| uid_z_sdk(*u).to_string()).collect();
+                let (e, n) = w.wpisy(&self.klient, r.leaderboard_id.context("brak leaderboard_id")?, &format!("users={}", ids.join(","))).await?;
+                ok(GET_LEADERBOARD_ENTRIES_RESPONSE, wpisy_sdk(e, n))
+            }
+            SET_LEADERBOARD_SCORE_REQUEST => {
+                let r = SetLeaderboardScoreRequest::decode(b)?;
+                let w = self.wyniki(gra).await?;
+                match w.zapisz_wynik(&self.klient, r.leaderboard_id, r.score, r.force_update, r.details.as_deref().unwrap_or(&[])).await {
+                    Ok((wynik, stare, nowe, razem)) => ok(
+                        SET_LEADERBOARD_SCORE_RESPONSE,
+                        SetLeaderboardScoreResponse { score: wynik as i32, old_rank: stare, new_rank: nowe, leaderboard_entry_total_count: Some(razem) }
+                            .encode_to_vec(),
+                    ),
+                    // brak poprawy wyniku (HTTP 409 w gameplay) – błąd jak w Galaxy, gra zostaje przy starym wyniku
+                    Err(_) => Ok(Some((SET_LEADERBOARD_SCORE_RESPONSE, vec![], Some(KOD_KONFLIKT)))),
+                }
+            }
+            CREATE_LEADERBOARD_REQUEST => {
+                let r = CreateLeaderboardRequest::decode(b)?;
+                let w = self.wyniki(gra).await?;
+                let id = w
+                    .utworz(&self.klient, r.key.as_deref().unwrap_or_default(), r.name.as_deref().unwrap_or_default(), r.sort_method.unwrap_or(2), r.display_type.unwrap_or(1))
+                    .await?;
+                ok(CREATE_LEADERBOARD_RESPONSE, CreateLeaderboardResponse { leaderboard_id: Some(id) }.encode_to_vec())
             }
             START_GAME_SESSION_REQUEST => ok(START_GAME_SESSION_RESPONSE, vec![]),
             CONFIGURE_ENVIRONMENT_REQUEST => ok(CONFIGURE_ENVIRONMENT_RESPONSE, vec![]),
             t if t % 2 == 1 => Ok(Some((t + 1, vec![], Some(KOD_NIEZAIMPLEMENTOWANE)))),
             _ => Ok(None), // powiadomienia (np. stan nakładki)
         }
+    }
+
+    /// Klient tabel wyników z tokenem gry z AUTH_INFO.
+    async fn wyniki(&self, gra: &Mutex<Option<Gra>>) -> Result<crate::wyniki::Gra> {
+        let g = gra.lock().await;
+        let g = g.as_ref().context("brak AUTH_INFO")?;
+        Ok(crate::wyniki::Gra { client_id: g.client_id.clone(), token: g.token.clone(), uid: g.uid.clone() })
     }
 
     async fn nazwa_uzytkownika(&self, uid: &str) -> Result<String> {

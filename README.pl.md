@@ -66,7 +66,7 @@ potrzebują Wine lub Protona.
 - **Czas gry** zgłaszany do GOG dokładnie tak jak w GOG Galaxy (pełne minuty na sesję, kolejka w trybie offline).
 - **Zapisy w chmurze**: synchronizacja w obie strony zgodna z GOG Galaxy, przed grą i po niej; nic nie jest kasowane,
   przy konflikcie zostają oba pliki.
-- **Osiągnięcia i statystyki**: wbudowany zamiennik usługi komunikacyjnej Galaxy (port 9977), dzięki któremu gry korzystające
+- **Osiągnięcia, statystyki i tabele wyników**: wbudowany zamiennik usługi komunikacyjnej Galaxy (port 9977), dzięki któremu gry korzystające
   z SDK GOG Galaxy działają pod Wine/Protonem.
 - **Znajomi**: status, w co grają, powiadomienia na żywo (serwer powiadomień GOG).
 - **Pobieranie**: jedna kolejka instalacji, aktualizacji i sprawdzania plików z pauzą, anulowaniem i zmianą kolejności;
@@ -105,6 +105,7 @@ Wymagania: Rust (stable), pulpit linuksowy. Opcjonalnie: Wine lub Proton (gry z 
 ./og czat [<znajomy> [--wyslij "…"]]
 ./og sklep [<fraza>] [--promocje]
 ./og prywatnosc               # ustawienia prywatności
+./og wyniki <gra> [--tablica <klucz>]  # tabele wyników gry: najlepsze wpisy i Twoje miejsce
 ./og kopia                    # stan kopii instalatorów wszystkich gier; --wszystkie kopiuje całą bibliotekę
 ./og kopia <gra> --weryfikuj  # sprawdza pliki kopii gry (rozmiar i MD5)
 ./og limit 5 --godziny 22-8   # limit prędkości (MB/s), opcjonalnie tylko w wybranych godzinach

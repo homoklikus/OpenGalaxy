@@ -64,10 +64,10 @@
     "tor": "Rozbiór GOG Galaxy",
     "nazwa": "Granie",
     "zakres": "start gry, czas gry, chmura, osiągnięcia",
-    "postep": 80,
+    "postep": 90,
     "stan": "w toku",
     "bramka": "Nagrane uruchomienie gry z SDK: osiągnięcia, czas gry, zapisy w chmurze",
-    "gdzie": "Nagrane: obecność, sesje (przyrost w pełnych minutach), zapisy w chmurze, SDK ↔ GalaxyCommunication (Prison Architect). Brakuje: nagrania odblokowania osiągnięcia i tablic wyników."
+    "gdzie": "Nagrane: obecność, sesje (przyrost w pełnych minutach), zapisy w chmurze, SDK ↔ GalaxyCommunication (Prison Architect). Tabele wyników rozpisane z GalaxyCommunication.exe i sprawdzone na żywo (REST gameplay: leaderboards, entries, zapis wyniku). Brakuje: nagrania odblokowania osiągnięcia."
   },
   {
     "etap": "R7",
@@ -124,10 +124,10 @@
     "tor": "Implementacja OpenGalaxy",
     "nazwa": "Granie",
     "zakres": "start gry (Wine/Proton/DOSBox), czas gry, chmura, SDK",
-    "postep": 90,
+    "postep": 95,
     "stan": "w toku",
     "bramka": "Gra startuje, czas gry i zapisy w chmurze się synchronizują, osiągnięcia działają",
-    "gdzie": "og graj: runnery jak w Lutrisie, systemowy DOSBox dla linuksowych gier DOS (EoB działa), czas gry, zapisy w chmurze, usługa SDK 9977 (Prison Architect łączy się jak z Galaxy). Brakuje: potwierdzenia odblokowania osiągnięcia w grze (test później), tablic wyników."
+    "gdzie": "og graj: runnery jak w Lutrisie, systemowy DOSBox dla linuksowych gier DOS (EoB działa), czas gry, zapisy w chmurze, usługa SDK 9977 (Prison Architect łączy się jak z Galaxy). Tabele wyników w usłudze SDK (definicje, wpisy globalne / wokół gracza / znajomych, zapis wyniku, nowe tablice) i og wyniki – odczyt sprawdzony na Alien: Isolation (48 tablic). Brakuje: potwierdzenia w grze odblokowania osiągnięcia i zapisu wyniku."
   },
   {
     "etap": "I5",

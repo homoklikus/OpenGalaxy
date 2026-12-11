@@ -63,8 +63,8 @@ Wine or Proton.
 - **Playtime** reported to GOG exactly like GOG Galaxy (whole minutes per session, queued when offline).
 - **Cloud saves**: two-way sync compatible with GOG Galaxy, before and after playing; never deletes anything,
   conflicts keep both files.
-- **Achievements and stats**: a built-in replacement of the Galaxy communication service (port 9977) so games using the
-  GOG Galaxy SDK work under Wine/Proton.
+- **Achievements, stats and leaderboards**: a built-in replacement of the Galaxy communication service (port 9977) so
+  games using the GOG Galaxy SDK work under Wine/Proton.
 - **Friends**: online status, what they play, live notifications (GOG notification pusher).
 - **Downloads**: one queue for installs, updates and verification with pause, cancel and reordering; speed limit with an
   optional hour window (e.g. only 22:00–08:00); automatic game updates (opt-in); official offline installers
@@ -102,6 +102,7 @@ Requirements: Rust (stable), a Linux desktop. Optional: Wine or Proton (Windows 
 ./og czat [<friend> [--wyslij "…"]]
 ./og sklep [<phrase>] [--promocje]
 ./og prywatnosc               # privacy settings
+./og wyniki <game> [--tablica <key>]  # game leaderboards: top entries and your rank
 ./og kopia                    # backup status of every game; --wszystkie backs up the whole library
 ./og kopia <game> --weryfikuj # check a game's backup files (size and MD5)
 ./og limit 5 --godziny 22-8   # speed limit (MB/s), optionally only in an hour window

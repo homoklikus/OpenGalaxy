@@ -209,3 +209,18 @@ Kolejność (GalaxyClient przez GnuTLS; wszystkie z X-Instance/X-Visit, część
 - **Znajomi**: `chat.gog.com/users/{uid}/friends_main`; **zaproszenia**: `chat.gog.com/users/{uid}/invitations`;
   **powiadomienia**: `notifications.gog.com/clients/46899977096215655/users/{uid}/notifications?types=chat,friends,announcement,dreamlist,user_notification` (types wymagane).
 - OpenGalaxy: `og znajomi`, `og powiadomienia`, `og nasluchuj [--surowe]` (ponowne łączenie co 10 s).
+
+## Tabele wyników (leaderboards, 2026-12-11)
+Z GalaxyCommunication.exe (GameplayHttpClient: `clients`, `users`, `leaderboards`, `entries`, `keys`, `range_start`, `range_end`,
+`user`, `count_before`, `count_after`, `force`) i sprawdzone na żywo tokenem gry (Alien: Isolation – 48 tablic):
+- `GET gameplay.gog.com/clients/{client_id}/leaderboards[?keys=a,b]` → `{items[{id (tekst), key, name, sort_method: asc|desc,
+  display_type: numeric|seconds|milliseconds, client_id, locale, is_localized, trusted}], limit, total_count}`.
+- `GET …/clients/{client_id}/leaderboards/{id}/entries?range_start=0&range_end=9` (albo `user={uid}&count_before&count_after`,
+  albo `users=a,b`) → `{items[{rank, score, user_id (tekst), details (base64 bez dopełnienia)}], leaderboard_entry_total_count}`.
+- `POST …/clients/{client_id}/users/{uid}/leaderboards/{id}` `{score, force, details}` → `{old_rank, new_rank, leaderboard_entry_total_count}`;
+  brak poprawy → konflikt („no improvement in score”). `POST …/clients/{client_id}/leaderboards` `{key, name, sort_method, display_type}` → `{id}`.
+- SDK (communication_service, typy 31–42): GET_LEADERBOARDS(_BY_KEY), GET_LEADERBOARD_ENTRIES_GLOBAL/AROUND_USER/FOR_USERS,
+  SET_LEADERBOARD_SCORE, CREATE_LEADERBOARD – obsługiwane przez usługę OpenGalaxy (`og-core/src/sdk.rs`, `wyniki.rs`);
+  id użytkownika w SDK = id konta z bajtem typu 0x02. Token gry dostaje się tylko na posiadany produkt bazowy (inaczej 403
+  „does not have the license”). Zapis wyniku z gry jeszcze nie sprawdzony na żywo.
+

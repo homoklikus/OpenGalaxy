@@ -175,6 +175,20 @@ enum Polecenie {
         /// Id produktu, klucz albo fragment tytułu.
         gra: String,
     },
+    /// Tabele wyników gry (leaderboards); z --tablica najlepsze wpisy i Twoje miejsce.
+    Wyniki {
+        /// Id produktu, klucz albo fragment tytułu.
+        gra: String,
+        /// Klucz albo fragment nazwy tablicy.
+        #[arg(long)]
+        tablica: Option<String>,
+        /// Ile najlepszych wpisów pokazać.
+        #[arg(long, default_value_t = 10)]
+        ile: u32,
+        /// Surowa odpowiedź API (JSON).
+        #[arg(long)]
+        surowe: bool,
+    },
     /// Znajomi ze statusem (online, w grze).
     Znajomi,
     /// Sklep GOG: gry na czasie albo wyniki wyszukiwania z cenami.
@@ -348,6 +362,7 @@ async fn main() -> Result<()> {
         }
         Polecenie::Prywatnosc { obecnosc, czas_gry, chmura } => prywatnosc(obecnosc, czas_gry, chmura),
         Polecenie::Osiagniecia { gra } => osiagniecia(&gra).await,
+        Polecenie::Wyniki { gra, tablica, ile, surowe } => wyniki(&gra, tablica, ile, surowe).await,
         Polecenie::Znajomi => znajomi().await,
         Polecenie::Czat { znajomy, wyslij } => czat(znajomy, wyslij).await,
         Polecenie::Sklep { fraza, promocje } => {
@@ -1266,6 +1281,63 @@ async fn kopia(gra: Option<String>, wszystkie: bool, weryfikuj: bool, ust: og_co
     }
     if bledy > 0 {
         anyhow::bail!("{bledy} gier nie udało się pobrać");
+    }
+    Ok(())
+}
+
+fn wynik_tekst(w: i64, wyswietlanie: i32) -> String {
+    match wyswietlanie {
+        2 => format!("{}:{:02}", w / 60, w % 60),
+        3 => format!("{}:{:02}.{:03}", w / 60000, (w / 1000) % 60, w % 1000),
+        _ => w.to_string(),
+    }
+}
+
+async fn wyniki(gra: &str, tablica: Option<String>, ile: u32, surowe: bool) -> Result<()> {
+    use anyhow::Context as _;
+    use og_core::instalacja::{self, System};
+    let k = Klient::z_dysku()?;
+    let (id, tytul) = id_gry(&k, gra).await?;
+    let (cid, sek) = instalacja::dane_klienta(&k, &id, System::Windows, None).await?;
+    let g = og_core::wyniki::polacz(&k, &cid, &sek).await?;
+    if surowe {
+        let (s, v) = g.surowe(&k, "leaderboards").await?;
+        println!("HTTP {s}\n{}", serde_json::to_string_pretty(&v)?);
+    }
+    let tablice = g.tablice(&k, &[]).await?;
+    if tablice.is_empty() {
+        println!("{tytul}: gra nie ma tabel wyników.");
+        return Ok(());
+    }
+    let Some(f) = tablica else {
+        println!("{tytul}: {} tabel wyników", tablice.len());
+        for t in &tablice {
+            let sort = if t.sortowanie == 1 { "mniej = lepiej" } else { "więcej = lepiej" };
+            println!("  {:<40} {}  ({sort})", t.nazwa, t.klucz);
+        }
+        println!("Wpisy: og wyniki \"{gra}\" --tablica <klucz>");
+        return Ok(());
+    };
+    let f2 = f.to_lowercase();
+    let t = tablice
+        .iter()
+        .find(|t| t.klucz.to_lowercase() == f2)
+        .or_else(|| tablice.iter().find(|t| t.nazwa.to_lowercase().contains(&f2) || t.klucz.to_lowercase().contains(&f2)))
+        .with_context(|| format!("brak tablicy „{f}”"))?;
+    if surowe {
+        let (s, v) = g.surowe(&k, &format!("leaderboards/{}/entries?range_start=0&range_end={}", t.id, ile.max(1) - 1)).await?;
+        println!("HTTP {s}\n{}", serde_json::to_string_pretty(&v)?);
+    }
+    let (wpisy, razem) = g.wpisy(&k, t.id, &format!("range_start=0&range_end={}", ile.max(1) - 1)).await?;
+    println!("{} – {} ({} wpisów)", tytul, t.nazwa, razem);
+    let moje: u64 = g.uid.parse().unwrap_or(0);
+    for w in &wpisy {
+        println!("  {:>6}. {:>12}  {}", w.miejsce, wynik_tekst(w.wynik, t.wyswietlanie), if w.uid == moje { "← Ty" } else { "" });
+    }
+    let (ja, _) = g.wpisy(&k, t.id, &format!("user={}&count_before=0&count_after=0", g.uid)).await.unwrap_or_default();
+    match ja.iter().find(|w| w.uid == moje) {
+        Some(w) => println!("Twoje miejsce: {} (wynik {})", w.miejsce, wynik_tekst(w.wynik, t.wyswietlanie)),
+        None => println!("Nie masz jeszcze wyniku w tej tablicy."),
     }
     Ok(())
 }
