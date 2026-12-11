@@ -60,7 +60,7 @@ potrzebują Wine lub Protona.
 - **Biblioteka**: wszystkie posiadane gry (GOG i podłączone platformy) z okładkami, gry ukryte, czas gry i data ostatniej gry.
 - **Instalacja** z wyborem wersji dla każdej gry – Linux (instalator offline MojoSetup, rozpakowany bez uruchamiania skryptu),
   Windows albo macOS (content-system v2, pliki identyczne z instalacją przez GOG Galaxy); aktualizacje pobierają tylko
-  zmienione pliki; sprawdzanie i naprawa plików; odinstalowanie, które zostawia zapisy gry; starsze buildy na życzenie.
+  zmienione pliki, a gdy GOG ma łatki binarne (xdelta3) – tylko różnice, jak GOG Galaxy; sprawdzanie i naprawa plików; odinstalowanie, które zostawia zapisy gry; starsze buildy na życzenie.
 - **Granie**: runnery jak w Lutrisie – systemowe Wine, runnery Lutrisa, Proton ze Steama/Flatpaka, GE-Proton (domyślny), umu;
   osobny prefiks dla każdej gry; gamemode i MangoHud; gry DOS przez systemowy DOSBox z konfiguracją GOG.
 - **Czas gry** zgłaszany do GOG dokładnie tak jak w GOG Galaxy (pełne minuty na sesję, kolejka w trybie offline).

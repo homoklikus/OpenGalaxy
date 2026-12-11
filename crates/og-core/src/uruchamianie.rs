@@ -62,7 +62,7 @@ pub fn wyrejestruj(id: &str, system: &str) -> Result<()> {
     Ok(())
 }
 
-fn wczytaj_znacznik(katalog: &Path) -> Option<ZnacznikInstalacji> {
+pub(crate) fn wczytaj_znacznik(katalog: &Path) -> Option<ZnacznikInstalacji> {
     serde_json::from_slice(&fs::read(katalog.join(PLIK_ZNACZNIKA)).ok()?).ok()
 }
 

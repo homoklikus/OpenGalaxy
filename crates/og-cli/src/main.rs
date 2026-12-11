@@ -1009,11 +1009,12 @@ async fn wykonaj_na_grze(k: &Klient, g: &og_core::uruchamianie::Zainstalowana, t
     let plan = |p: &instalacja::Plan| {
         calosc.store(p.do_pobrania, std::sync::atomic::Ordering::Relaxed);
         println!(
-            "  {} {}: plików {}, do zapisania {}, do usunięcia {}, do pobrania {}",
+            "  {} {}: plików {}, do zapisania {} (z łatek {}), do usunięcia {}, do pobrania {}",
             p.tytul,
             p.wersja,
             p.plikow,
             p.do_zapisania,
+            p.z_latek,
             p.do_usuniecia,
             mb(p.do_pobrania)
         );

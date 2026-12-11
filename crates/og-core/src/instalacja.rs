@@ -415,8 +415,14 @@ impl Cdn {
 }
 
 async fn secure_link(k: &Klient, product_id: &str) -> Result<Vec<Cdn>> {
+    secure_link_z(k, product_id, "").await
+}
+
+/// `root` – inny magazyn niż pliki gry, np. `/patches/store` dla łatek.
+async fn secure_link_z(k: &Klient, product_id: &str, root: &str) -> Result<Vec<Cdn>> {
+    let r = if root.is_empty() { String::new() } else { format!("&root={root}") };
     let v: Value = k
-        .get_json(&format!("{CONTENT_SYSTEM}/products/{product_id}/secure_link?_version=2&generation=2&path=/"))
+        .get_json(&format!("{CONTENT_SYSTEM}/products/{product_id}/secure_link?_version=2&generation=2&path=/{r}"))
         .await?;
     let mut cdn: Vec<(i64, Cdn)> = v["urls"]
         .as_array()
@@ -456,39 +462,169 @@ async fn pobierz_plik_v2(k: &Klient, zrodlo: &Zrodlo, poz: &Pozycja, cel: &Path,
     Ok(razem)
 }
 
+/// Pobiera jeden fragment (zlib) z magazynu, sprawdza MD5 przed i po rozpakowaniu.
+async fn pobierz_fragment(k: &Klient, zrodlo: &Zrodlo, fr: &Fragment, postep: &Postep) -> Result<Vec<u8>> {
+    let rel = format!("{}/{}/{}", &fr.compressed_md5[0..2], &fr.compressed_md5[2..4], fr.compressed_md5);
+    let mut dane = None;
+    let mut blad = anyhow!("brak CDN");
+    for adres in zrodlo.adresy(&rel) {
+        for _ in 0..3 {
+            match pobierz_bajty(k, &adres).await {
+                Ok(b) if hex_md5(&b) == fr.compressed_md5 => {
+                    dane = Some(b);
+                    break;
+                }
+                Ok(_) => blad = anyhow!("niezgodne MD5 skompresowanego fragmentu {}", fr.compressed_md5),
+                Err(e) => blad = e,
+            }
+        }
+        if dane.is_some() {
+            break;
+        }
+    }
+    let b = dane.ok_or(blad)?;
+    postep.przyjmij(b.len() as u64).await?;
+    let d = zlib(&b)?;
+    if d.len() as u64 != fr.size || hex_md5(&d) != fr.md5 {
+        bail!("fragment {} nie zgadza się po rozpakowaniu", fr.md5);
+    }
+    Ok(d)
+}
+
 async fn zapisz_fragmenty(k: &Klient, zrodlo: &Zrodlo, poz: &Pozycja, tmp: &Path, postep: &Postep) -> Result<u64> {
     let mut f = fs::File::create(tmp).with_context(|| format!("tworzenie {}", tmp.display()))?;
     let mut razem = 0;
     for fr in &poz.chunks {
-        let rel = format!("{}/{}/{}", &fr.compressed_md5[0..2], &fr.compressed_md5[2..4], fr.compressed_md5);
-        let mut dane = None;
-        let mut blad = anyhow!("brak CDN");
-        for adres in zrodlo.adresy(&rel) {
-            for _ in 0..3 {
-                match pobierz_bajty(k, &adres).await {
-                    Ok(b) if hex_md5(&b) == fr.compressed_md5 => {
-                        dane = Some(b);
-                        break;
-                    }
-                    Ok(_) => blad = anyhow!("niezgodne MD5 skompresowanego fragmentu {}", fr.compressed_md5),
-                    Err(e) => blad = e,
-                }
-            }
-            if dane.is_some() {
-                break;
-            }
-        }
-        let b = dane.ok_or(blad)?;
-        postep.przyjmij(b.len() as u64).await?;
-        let d = zlib(&b)?;
-        if d.len() as u64 != fr.size || hex_md5(&d) != fr.md5 {
-            bail!("fragment {} pliku {} nie zgadza się po rozpakowaniu", fr.md5, poz.path);
-        }
+        let d = pobierz_fragment(k, zrodlo, fr, postep).await.with_context(|| format!("plik {}", poz.path))?;
         f.write_all(&d)?;
         razem += d.len() as u64;
     }
     f.sync_all()?;
     Ok(razem)
+}
+
+// ---------------------------------------------------------------- łatki binarne (xdelta3)
+
+/// Łatka dla jednego pliku: różnica VCDIFF między wersją zainstalowaną a nową.
+struct Latka {
+    /// produkt, w którego magazynie łatek leżą fragmenty
+    produkt: String,
+    zrodlo: PathBuf,
+    /// MD5 całej różnicy
+    md5: String,
+    fragmenty: Vec<Fragment>,
+}
+
+#[derive(Deserialize)]
+struct PozycjaLatki {
+    #[serde(rename = "type")]
+    typ: String,
+    md5_source: String,
+    path_source: String,
+    path_target: String,
+    #[serde(default)]
+    md5: String,
+    #[serde(default)]
+    chunks: Vec<Fragment>,
+}
+
+/// Łatki z content-system (`products/{id}/patches`, jak w GOG Galaxy) dla plików do zapisania.
+/// Łatka jest brana tylko wtedy, gdy zainstalowany plik źródłowy ma dokładnie oczekiwane MD5.
+/// Zwraca: indeks zadania → łatka.
+async fn przygotuj_latki(
+    k: &Klient,
+    produkt: &str,
+    z_buildu: &str,
+    do_buildu: &str,
+    jezyk: &str,
+    katalog: &Path,
+    zadania: &[(Pozycja, bool, PathBuf)],
+) -> Result<HashMap<usize, Latka>> {
+    let mut wynik = HashMap::new();
+    let Ok(info) = k
+        .get_json::<Value>(&format!("{CONTENT_SYSTEM}/products/{produkt}/patches?_version=4&from_build_id={z_buildu}&to_build_id={do_buildu}"))
+        .await
+    else {
+        // 404: GOG nie przygotował łatki dla tej pary buildów
+        return Ok(wynik);
+    };
+    let link = info["link"].as_str().context("odpowiedź patches bez link")?;
+    let baza = link.find("/content-system/").map(|i| link[..i].to_string()).context("nieznany adres łatki")?;
+    let manifest = pobierz_zlib_json(k, &[link.to_string()]).await.context("manifest łatki")?;
+    if manifest["algorithm"].as_str() != Some("xdelta3") {
+        return Ok(wynik);
+    }
+    let mut pozycje: Vec<(String, PozycjaLatki)> = Vec::new();
+    for d in manifest["depots"].as_array().into_iter().flatten() {
+        let pid = d["productId"].as_str().unwrap_or_default();
+        let jezyk_ok = d["languages"].as_array().is_some_and(|l| l.iter().any(|x| x.as_str() == Some("*") || x.as_str() == Some(jezyk)));
+        if pid != produkt || !jezyk_ok {
+            continue;
+        }
+        let m = d["manifest"].as_str().context("depot łatki bez manifestu")?;
+        let url = format!("{baza}/content-system/v2/patches/meta/{}/{}/{m}", &m[0..2], &m[2..4]);
+        let v = pobierz_zlib_json(k, &[url]).await.with_context(|| format!("manifest depotu łatki {m}"))?;
+        let items: Vec<PozycjaLatki> = serde_json::from_value(v["depot"]["items"].clone()).unwrap_or_default();
+        pozycje.extend(items.into_iter().filter(|p| p.typ == "DepotDiff").map(|p| (pid.to_string(), p)));
+    }
+    let klucz = |p: &str| p.replace('\\', "/").to_lowercase();
+    let wg_celu: HashMap<String, usize> = zadania
+        .iter()
+        .enumerate()
+        .map(|(i, z)| (klucz(&z.2.strip_prefix(katalog).unwrap_or(&z.2).to_string_lossy()), i))
+        .collect();
+    tokio::task::block_in_place(|| {
+        for (pid, p) in pozycje {
+            let Some(&i) = wg_celu.get(&klucz(&p.path_target)) else { continue };
+            let Ok(rel) = sciezka_wzgledna(&p.path_source) else { continue };
+            let zrodlo = katalog.join(rel);
+            // sprawdzamy MD5 zainstalowanego pliku – łatka pasuje tylko do dokładnie tej wersji
+            if !zrodlo.is_file() || md5_pliku(&zrodlo).ok().as_deref() != Some(p.md5_source.as_str()) || p.chunks.is_empty() {
+                continue;
+            }
+            wynik.insert(i, Latka { produkt: pid, zrodlo, md5: p.md5, fragmenty: p.chunks });
+        }
+    });
+    Ok(wynik)
+}
+
+/// Pobiera różnicę i odtwarza z niej nowy plik; wynik musi zgadzać się z fragmentami nowej wersji (MD5).
+async fn naloz_latke(k: &Klient, zrodlo_latek: &Zrodlo, l: &Latka, poz: &Pozycja, cel: &Path, postep: &Postep) -> Result<u64> {
+    let mut roznica = Vec::new();
+    for fr in &l.fragmenty {
+        roznica.extend(pobierz_fragment(k, zrodlo_latek, fr, postep).await?);
+    }
+    if !l.md5.is_empty() && hex_md5(&roznica) != l.md5 {
+        bail!("MD5 łatki się nie zgadza");
+    }
+    let mut nazwa_tmp = cel.file_name().context("ścieżka bez nazwy pliku")?.to_os_string();
+    nazwa_tmp.push(".og-latka");
+    let tmp = cel.with_file_name(nazwa_tmp);
+    let fr: Vec<(String, u64)> = poz.chunks.iter().map(|c| (c.md5.clone(), c.size)).collect();
+    let wynik = tokio::task::block_in_place(|| -> Result<u64> {
+        let mut z = std::io::BufReader::new(fs::File::open(&l.zrodlo)?);
+        let mut c = std::io::BufWriter::new(fs::File::create(&tmp)?);
+        let n = crate::vcdiff::dekoduj(&roznica, &mut z, &mut c)?;
+        c.into_inner().map_err(|e| anyhow!("{e}"))?.sync_all()?;
+        if !zgodny_z_fragmentami(&tmp, &fr) {
+            bail!("plik po nałożeniu łatki nie zgadza się z nową wersją");
+        }
+        Ok(n)
+    });
+    match wynik {
+        Ok(n) => {
+            if poz.flags.iter().any(|x| x == "executable") {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))?;
+            }
+            fs::rename(&tmp, cel)?;
+            Ok(n)
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
 }
 
 /// Docelowa ścieżka pozycji depotu. Pliki z flagą `support` (`app\…`, `save\…`) GOG Galaxy przenosi
@@ -569,6 +705,8 @@ pub struct Plan {
     pub do_zapisania: usize,
     /// Pliki z poprzedniej wersji, których nowa już nie ma – zostaną usunięte.
     pub do_usuniecia: usize,
+    /// Pliki aktualizowane łatką binarną zamiast pobierania w całości.
+    pub z_latek: usize,
 }
 
 // ---------------------------------------------------------------- lista zainstalowanych plików
@@ -883,16 +1021,33 @@ async fn wykonaj_v2(
     })?;
     let nowe: std::collections::HashSet<&str> = lista.iter().map(|w| w.sciezka.as_str()).collect();
     let do_usuniecia: Vec<&WpisPliku> = stara.values().filter(|w| !nowe.contains(w.sciezka.as_str())).collect();
+    // aktualizacja: łatki binarne zamiast całych plików, jeśli GOG je ma (jak Galaxy)
+    let mut latki: HashMap<usize, Latka> = HashMap::new();
+    if tryb == Tryb::Aktualizacja && !zadania.is_empty() {
+        let stary_build = crate::uruchamianie::wczytaj_znacznik(&katalog).and_then(|z| z.build_id);
+        if let Some(stary) = stary_build.filter(|s| *s != b.build_id) {
+            latki = przygotuj_latki(k, &baza_id, &stary, &b.build_id, jezyk, &katalog, &zadania).await.unwrap_or_default();
+        }
+    }
+    let do_pobrania: u64 = zadania
+        .iter()
+        .enumerate()
+        .map(|(i, z)| match latki.get(&i) {
+            Some(l) => l.fragmenty.iter().map(|c| c.compressed_size).sum::<u64>(),
+            None => z.0.chunks.iter().map(|c| c.compressed_size).sum(),
+        })
+        .sum();
     let plan = Plan {
         tytul: repo["products"][0]["name"].as_str().unwrap_or(&katalog_gry).into(),
         katalog: katalog.clone(),
         wersja: b.wersja.clone(),
-        do_pobrania: zadania.iter().flat_map(|z| &z.0.chunks).map(|c| c.compressed_size).sum(),
+        do_pobrania,
         rozmiar: lista.iter().map(|w| w.rozmiar).sum(),
         plikow: lista.len(),
         pominiete_zaleznosci: pominiete,
         do_zapisania: zadania.len(),
         do_usuniecia: do_usuniecia.len(),
+        z_latek: latki.len(),
     };
     gotowy_plan(&plan);
 
@@ -900,11 +1055,31 @@ async fn wykonaj_v2(
     for p in pozycje.iter().filter(|p| p.typ == "DepotDirectory") {
         fs::create_dir_all(katalog.join(sciezka_wzgledna(&p.path)?))?;
     }
-    let (zg, zz) = (&z_gry, &z_zal);
-    stream::iter(zadania.into_iter().map(move |(p, z_gry_flaga, cel): (Pozycja, bool, PathBuf)| {
+    // magazyny łatek (podpisane adresy) dla produktów, z których są łatki
+    let mut magazyny_latek: HashMap<String, Zrodlo> = HashMap::new();
+    for l in latki.values() {
+        if !magazyny_latek.contains_key(&l.produkt) {
+            if let Ok(c) = secure_link_z(k, &l.produkt, "/patches/store").await {
+                magazyny_latek.insert(l.produkt.clone(), Zrodlo::Gra(Arc::new(c)));
+            }
+        }
+    }
+    let (zg, zz, ml) = (&z_gry, &z_zal, &magazyny_latek);
+    let latki = Arc::new(latki);
+    stream::iter(zadania.into_iter().enumerate().map(move |(i, (p, z_gry_flaga, cel)): (usize, (Pozycja, bool, PathBuf))| {
         let postep = postep.clone();
         let zr: &Zrodlo = if z_gry_flaga { zg } else { zz };
-        async move { pobierz_plik_v2(k, zr, &p, &cel, &postep).await.with_context(|| format!("plik {}", p.path)) }
+        let latki = latki.clone();
+        async move {
+            if let Some((l, mag)) = latki.get(&i).and_then(|l| ml.get(&l.produkt).map(|m| (l, m))) {
+                match naloz_latke(k, mag, l, &p, &cel, &postep).await {
+                    Ok(n) => return Ok(n),
+                    // łatka się nie udała – pobieramy cały plik
+                    Err(_) => {}
+                }
+            }
+            pobierz_plik_v2(k, zr, &p, &cel, &postep).await.with_context(|| format!("plik {}", p.path))
+        }
     }))
     .buffer_unordered(8)
     .try_fold(0u64, |a, b| async move { Ok(a + b) })
@@ -1162,6 +1337,7 @@ async fn instaluj_linux_w(
         pominiete_zaleznosci: vec![],
         do_zapisania: do_naprawy.as_ref().map(|s| s.len()).unwrap_or(stara.len().max(1)),
         do_usuniecia: 0,
+        z_latek: 0,
     });
     let pamiec = sciezki::pamiec_podreczna()?.join("instalatory");
     let mut sciezki_inst = Vec::new();

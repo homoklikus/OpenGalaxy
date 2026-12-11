@@ -176,7 +176,21 @@ Kolejność (GalaxyClient przez GnuTLS; wszystkie z X-Instance/X-Visit, część
   pobierane są tylko pliki o innej liście fragmentów, pliki nieobecne w nowym buildzie są usuwane. Wersja linuksowa – nowa wersja
   instalatora → rozpakowanie całości i usunięcie zbędnych plików.
   Sprawdzone: Prison Architect The_Jailhouse101 → 102: 8 z 25 plików (390,8 MB), wynik identyczny (MD5) z czystą instalacją 102.
-  GOG Galaxy pobiera przy aktualizacji łatki binarne (content-system `patches`, xdelta) – do nagrania (R5); OpenGalaxy na razie pobiera całe zmienione pliki.
+  **Łatki binarne (R5, z plików GalaxyClient.exe i sprawdzone na żywo, 2026-12-11):**
+  1. `GET https://content-system.gog.com/products/{id}/patches?_version=4&from_build_id={stary}&to_build_id={nowy}` →
+     `{id, from_build_id, to_build_id, link}`; brak łatki → 404 `"Patch for given builds not found"` (bez `_version=4` zawsze 404).
+  2. `link` → manifest łatki (zlib JSON): `{baseProductId, clientId, clientSecret, algorithm: "xdelta3", buildId_source, buildId_target,
+     products[], depots[{productId, manifest, size, compressedSize, languages, osBitness}]}`.
+  3. Manifest depotu łatki: `…/content-system/v2/patches/meta/{aa}/{bb}/{hash}` (zlib) → `depot.items[{type: "DepotDiff", md5_source,
+     md5_target, path_source, path_target, md5, chunks[{md5, size, compressedMd5, compressedSize}]}]`.
+  4. Fragmenty: `secure_link?_version=2&generation=2&path=/&root=/patches/store` → `…/content-system/v2/patches/store/{productId}/{aa}/{bb}/{compressedMd5}`
+     (zlib, jak fragmenty gry). Złączone fragmenty = różnica VCDIFF (RFC 3284) xdelta3: nagłówek `d6 c3 c4 00`, `VCD_APPHEADER`,
+     okna `VCD_SOURCE` z sumą Adler-32, bez kompresji wtórnej.
+  5. Galaxy (komunikaty w GalaxyClient.exe): łatka tylko gdy zainstalowany plik ma `md5_source` („mismatched hash … Discarding patch”),
+     wynik sprawdzany z `md5_target`; pliki bez łatki pobierane normalnie.
+  OpenGalaxy (`og aktualizuj`, aktualizacje w interfejsie) robi to samo, z własnym dekoderem VCDIFF w Ruście (`og-core/src/vcdiff.rs`);
+  gdy łatka się nie uda, pobiera cały plik. Prison Architect 101 → 102: 8 zmienionych plików, 5 z łatek, do pobrania 66,2 MB zamiast
+  390,8 MB; wszystkie 25 plików identyczne (MD5) z czystą instalacją 102.
 - **Sprawdzanie plików** (`og sprawdz`): md5 każdego fragmentu (content-system) albo całego pliku (linux); uszkodzone lub brakujące pliki
   są pobierane ponownie (linux: rozpakowywane z zachowanego instalatora). Pliki `save\…` z flagą `support` nie są nadpisywane.
 - **Odinstalowanie** (`og odinstaluj [--wszystko]`): usuwa pliki z listy i puste katalogi; pliki utworzone przez grę zostają i są wypisywane.

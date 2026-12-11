@@ -55,8 +55,9 @@ Wine or Proton.
 - **Account**: sign in on GOG's own login page (OpenGalaxy never sees your password), token refresh, offline mode.
 - **Library**: every owned game (GOG and connected platforms) with covers, hidden games, playtime and last played date.
 - **Install**: choose the version per game — Linux (offline MojoSetup installer, unpacked without running the script),
-  Windows or macOS (content-system v2, byte-identical to GOG Galaxy installs); updates download only changed files;
-  file verification and repair; uninstall that keeps your saves; older builds on request.
+  Windows or macOS (content-system v2, byte-identical to GOG Galaxy installs); updates download only changed files and
+  use GOG's binary patches (xdelta3) where available, like GOG Galaxy; file verification and repair; uninstall that
+  keeps your saves; older builds on request.
 - **Play**: Lutris-style runners — system Wine, Lutris runners, Steam/Flatpak Proton, GE-Proton (default), umu;
   one prefix per game; gamemode and MangoHud; DOS games through system DOSBox with GOG's configs.
 - **Playtime** reported to GOG exactly like GOG Galaxy (whole minutes per session, queued when offline).
