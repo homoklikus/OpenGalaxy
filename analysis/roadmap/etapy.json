@@ -127,7 +127,7 @@
     "postep": 95,
     "stan": "w toku",
     "bramka": "Gra startuje, czas gry i zapisy w chmurze się synchronizują, osiągnięcia działają",
-    "gdzie": "og graj: runnery jak w Lutrisie, systemowy DOSBox dla linuksowych gier DOS (EoB działa), czas gry, zapisy w chmurze, usługa SDK 9977 (Prison Architect łączy się jak z Galaxy). Tabele wyników w usłudze SDK (definicje, wpisy globalne / wokół gracza / znajomych, zapis wyniku, nowe tablice) i og wyniki – odczyt sprawdzony na Alien: Isolation (48 tablic). Brakuje: potwierdzenia w grze odblokowania osiągnięcia i zapisu wyniku."
+    "gdzie": "og graj: runnery jak w Lutrisie, systemowy DOSBox dla linuksowych gier DOS (EoB działa), czas gry, zapisy w chmurze, usługa SDK 9977 (Prison Architect łączy się jak z Galaxy). Tabele wyników w usłudze SDK (definicje, wpisy globalne / wokół gracza / znajomych, zapis wyniku, nowe tablice) og wyniki i zakładka „Tabele wyników” na stronie gry (10 najlepszych z nazwami i Twoje miejsce) – odczyt sprawdzony na Alien: Isolation (48 tablic). Brakuje: potwierdzenia w grze odblokowania osiągnięcia i zapisu wyniku."
   },
   {
     "etap": "I5",

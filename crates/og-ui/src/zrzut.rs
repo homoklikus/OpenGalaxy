@@ -15,6 +15,7 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferTyp
 use slint::platform::{EventLoopProxy, Platform, WindowAdapter};
 use slint::{EventLoopError, PlatformError};
 
+#[derive(Clone)]
 pub struct Ustawienia {
     pub plik: PathBuf,
     pub szer: u32,

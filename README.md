@@ -64,7 +64,7 @@ Wine or Proton.
 - **Cloud saves**: two-way sync compatible with GOG Galaxy, before and after playing; never deletes anything,
   conflicts keep both files.
 - **Achievements, stats and leaderboards**: a built-in replacement of the Galaxy communication service (port 9977) so
-  games using the GOG Galaxy SDK work under Wine/Proton.
+  games using the GOG Galaxy SDK work under Wine/Proton; the game page shows each leaderboard's top players and your rank.
 - **Friends**: online status, what they play, live notifications (GOG notification pusher).
 - **Downloads**: one queue for installs, updates and verification with pause, cancel and reordering; speed limit with an
   optional hour window (e.g. only 22:00–08:00); automatic game updates (opt-in); official offline installers

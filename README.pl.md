@@ -67,7 +67,7 @@ potrzebują Wine lub Protona.
 - **Zapisy w chmurze**: synchronizacja w obie strony zgodna z GOG Galaxy, przed grą i po niej; nic nie jest kasowane,
   przy konflikcie zostają oba pliki.
 - **Osiągnięcia, statystyki i tabele wyników**: wbudowany zamiennik usługi komunikacyjnej Galaxy (port 9977), dzięki któremu gry korzystające
-  z SDK GOG Galaxy działają pod Wine/Protonem.
+  z SDK GOG Galaxy działają pod Wine/Protonem; strona gry pokazuje najlepszych graczy w każdej tabeli i Twoje miejsce.
 - **Znajomi**: status, w co grają, powiadomienia na żywo (serwer powiadomień GOG).
 - **Pobieranie**: jedna kolejka instalacji, aktualizacji i sprawdzania plików z pauzą, anulowaniem i zmianą kolejności;
   limit prędkości, opcjonalnie tylko w wybranych godzinach (np. 22:00–08:00); automatyczne aktualizacje gier (do włączenia);

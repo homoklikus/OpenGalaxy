@@ -77,6 +77,13 @@ export struct ProduktKafel {
     wkrotce: bool,
 }
 
+export struct WpisWyniku {
+    miejsce: string,
+    gracz: string,
+    wynik: string,
+    ja: bool,
+}
+
 export struct DlcWiersz {
     tytul: string,
     posiadane: bool,
@@ -747,6 +754,11 @@ export component Okno inherits Window {
     in property <bool> sg-ladowanie;
     in-out property <int> sg-zakladka: 0;
     in-out property <int> sg-zrzut: 0;
+    in property <[string]> sg-tablice;
+    in-out property <int> sg-tablica: 0;
+    in property <[WpisWyniku]> sg-wyniki;
+    in property <string> sg-wyniki-opis;
+    callback sg-wybierz-tablice(int);
 
     in property <bool> jezyk-pl: true;
     // sklep
@@ -1363,6 +1375,7 @@ Rectangle { horizontal-stretch: 1; }
                             Chip { height: 38px; tekst: "DLC   " + root.sg-dlc.length; wybrany: root.sg-zakladka == 2; klik => { root.sg-zakladka = 2; } }
                             Chip { height: 38px; tekst: @tr("Screenshots") + "   " + root.sg-zrzuty.length; wybrany: root.sg-zakladka == 1; klik => { root.sg-zakladka = 1; } }
                             Chip { height: 38px; tekst: @tr("Changelog"); wybrany: root.sg-zakladka == 3; klik => { root.sg-zakladka = 3; } }
+                            if root.sg-tablice.length > 0: Chip { height: 38px; tekst: @tr("Leaderboards") + "   " + root.sg-tablice.length; wybrany: root.sg-zakladka == 4; klik => { root.sg-zakladka = 4; } }
 Rectangle { horizontal-stretch: 1; }
 }
                         if root.sg-ladowanie: Text { text: @tr("Loading game page…"); color: Paleta.tekst-slaby; }
@@ -1481,6 +1494,33 @@ Rectangle { horizontal-stretch: 1; }
                         if root.sg-zakladka == 3: Text {
                             text: root.sg-dziennik == "" ? @tr("No changelog.") : root.sg-dziennik;
                             color: Paleta.tekst-slaby; font-size: 13px; wrap: word-wrap;
+                        }
+                        if root.sg-zakladka == 4: VerticalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Lista {
+                                    width: 360px;
+                                    model: root.sg-tablice;
+                                    current-index <=> root.sg-tablica;
+                                    selected => { root.sg-wybierz-tablice(root.sg-tablica); }
+                                }
+                                Text { text: root.sg-wyniki-opis; color: Paleta.tekst-slaby; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            }
+                            for w in root.sg-wyniki: Rectangle {
+                                height: 42px;
+                                border-radius: 8px;
+                                background: w.ja ? Paleta.akcent-tlo : Paleta.karta;
+                                border-width: 1px;
+                                border-color: w.ja ? Paleta.akcent-ramka : Paleta.ramka;
+                                HorizontalLayout {
+                                    padding-left: 16px; padding-right: 16px; spacing: 14px;
+                                    Text { width: 70px; text: w.miejsce; color: Paleta.tekst-slaby; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+                                    Text { text: w.gracz; color: Paleta.tekst; font-size: 15px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                    Text { text: w.wynik; color: w.ja ? Paleta.akcent-jasny : Paleta.tekst; font-size: 15px; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; }
+                                }
+                            }
                         }
                     }
                 }

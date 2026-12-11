@@ -67,6 +67,10 @@ struct Stan {
     czat: Option<(String, String)>,
     sklep: Sklep,
     kopia: kopia_ui::StanKopiiUi,
+    /// tabele wyników otwartej strony gry: (id gry, połączenie z usługami gry, tablice)
+    wyniki_gry: Option<(String, og_core::wyniki::Gra, Vec<og_core::wyniki::Tablica>)>,
+    /// nazwy graczy (id konta → nazwa)
+    gracze: HashMap<u64, String>,
 }
 
 /// Stan strony sklepu.
@@ -861,6 +865,73 @@ fn cechy_z_tekstu(tekst: &str) -> Vec<Cecha> {
         .collect()
 }
 
+fn wynik_tekst(w: i64, wyswietlanie: i32) -> String {
+    match wyswietlanie {
+        2 => format!("{}:{:02}", w / 60, w % 60),
+        3 => format!("{}:{:02}.{:03}", w / 60000, (w / 1000) % 60, w % 1000),
+        _ => w.to_string(),
+    }
+}
+
+/// Wpisy jednej tablicy wyników na stronie gry: 10 najlepszych i miejsce gracza.
+async fn wczytaj_tablice(_rt: &tokio::runtime::Handle, k: Arc<Klient>, o: Weak<Okno>, st: Wspolny, i: i32) {
+    let Some((g, tab)) = st.lock().unwrap().wyniki_gry.as_ref().and_then(|(_, g, ts)| ts.get(i as usize).map(|x| (g.clone(), x.clone()))) else { return };
+    let o0 = o.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ok) = o0.upgrade() {
+            ok.set_sg_wyniki_opis(t("Loading leaderboard…").into());
+        }
+    });
+    let (mut wpisy, razem) = g.wpisy(&k, tab.id, "range_start=0&range_end=9").await.unwrap_or_default();
+    let moje: u64 = g.uid.parse().unwrap_or(0);
+    let (ja, _) = g.wpisy(&k, tab.id, &format!("user={}&count_before=0&count_after=0", g.uid)).await.unwrap_or_default();
+    let moj = ja.into_iter().find(|w| w.uid == moje);
+    if let Some(m) = &moj {
+        if !wpisy.iter().any(|w| w.uid == moje) {
+            wpisy.push(m.clone());
+        }
+    }
+    // nazwy graczy (z pamięci albo users.gog.com)
+    let brak: Vec<u64> = {
+        let s = st.lock().unwrap();
+        wpisy.iter().map(|w| w.uid).filter(|u| !s.gracze.contains_key(u)).collect()
+    };
+    for u in brak {
+        if let Ok(v) = k.get_json::<serde_json::Value>(&format!("{}/users/{u}", og_core::stale::USERS)).await {
+            if let Some(n) = v["username"].as_str() {
+                st.lock().unwrap().gracze.insert(u, n.to_string());
+            }
+        }
+    }
+    let wiersze: Vec<WpisWyniku> = {
+        let s = st.lock().unwrap();
+        wpisy
+            .iter()
+            .map(|w| WpisWyniku {
+                miejsce: format!("{}.", w.miejsce).into(),
+                gracz: if w.uid == moje {
+                    t("You").into()
+                } else {
+                    s.gracze.get(&w.uid).cloned().unwrap_or_else(|| "—".into()).into()
+                },
+                wynik: wynik_tekst(w.wynik, tab.wyswietlanie).into(),
+                ja: w.uid == moje,
+            })
+            .collect()
+    };
+    let opis = match &moj {
+        Some(m) => tf("{} entries · your rank: {}", &[&razem, &m.miejsce]),
+        None if razem == 0 => t("No scores yet.").to_string(),
+        None => tf("{} entries · you have no score here yet", &[&razem]),
+    };
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ok) = o.upgrade() {
+            ok.set_sg_wyniki(ModelRc::new(VecModel::from(wiersze)));
+            ok.set_sg_wyniki_opis(opis.into());
+        }
+    });
+}
+
 /// Strona gry: opis, zrzuty, DLC, dziennik zmian.
 fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, stan: &Wspolny, i: i32) {
     let Some(w) = wpis_wybrany(stan, i) else { return };
@@ -881,6 +952,32 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
     okno.set_sg_dziennik("".into());
     okno.set_sg_zrzuty(ModelRc::new(VecModel::from(Vec::<Image>::new())));
     okno.set_sg_dlc(ModelRc::new(VecModel::from(Vec::<DlcWiersz>::new())));
+    okno.set_sg_tablice(ModelRc::new(VecModel::from(Vec::<SharedString>::new())));
+    okno.set_sg_tablica(0);
+    okno.set_sg_wyniki(ModelRc::new(VecModel::from(Vec::<WpisWyniku>::new())));
+    okno.set_sg_wyniki_opis("".into());
+    stan.lock().unwrap().wyniki_gry = None;
+    if let Some(k) = k.clone().filter(|_| w.gog) {
+        // tabele wyników (tylko gry z usługami Galaxy)
+        let (o, st, id, h) = (okno.as_weak(), stan.clone(), w.id.clone(), rt.clone());
+        rt.spawn(async move {
+            let Ok((cid, sek)) = instalacja::dane_klienta(&k, &id, System::Windows, None).await else { return };
+            let Ok(g) = og_core::wyniki::polacz(&k, &cid, &sek).await else { return };
+            let Ok(tablice) = g.tablice(&k, &[]).await else { return };
+            if tablice.is_empty() {
+                return;
+            }
+            let nazwy: Vec<SharedString> = tablice.iter().map(|t| SharedString::from(if t.nazwa.is_empty() { &t.klucz } else { &t.nazwa })).collect();
+            st.lock().unwrap().wyniki_gry = Some((id, g, tablice));
+            let (o2, st2) = (o.clone(), st.clone());
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ok) = o2.upgrade() {
+                    ok.set_sg_tablice(ModelRc::new(VecModel::from(nazwy)));
+                }
+            });
+            wczytaj_tablice(&h, k, o, st2, 0).await;
+        });
+    }
     let Some(k) = k.filter(|_| w.gog) else {
         okno.set_sg_opis(t("Details are available for GOG games after signing in.").into());
         return;
@@ -1976,6 +2073,15 @@ fn main() -> Result<()> {
     }
     {
         let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
+        okno.on_sg_wybierz_tablice(move |i| {
+            if let Some(k) = kl.borrow().clone() {
+                let (o, st, h3) = (o.clone(), st.clone(), h2.clone());
+                h2.spawn(async move { wczytaj_tablice(&h3, k, o, st, i).await });
+            }
+        });
+    }
+    {
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
         okno.on_odswiez(move || {
             h2.spawn(przeladuj(kl.borrow().clone(), o.clone(), st.clone()));
         });
@@ -2610,6 +2716,14 @@ fn main() -> Result<()> {
                 }
             });
         }
+        if let Some(zk) = std::env::var("OPENGALAXY_ZRZUT_ZAKLADKA").ok().and_then(|v| v.parse::<i32>().ok()) {
+            let o = okno.as_weak();
+            slint::Timer::single_shot(z.czas.saturating_sub(Duration::from_secs(1)), move || {
+                if let Some(ok) = o.upgrade() {
+                    ok.set_sg_zakladka(zk);
+                }
+            });
+        }
         if z.strona == Some(7) {
             // kopia instalatorów: wcześniej, żeby zdążyło się sprawdzić stan kopii
             let o = okno.as_weak();
@@ -2630,7 +2744,17 @@ fn main() -> Result<()> {
             });
         }
         let o = okno.as_weak();
+        let st_z = stan.clone();
         slint::Timer::single_shot(z.czas.saturating_sub(Duration::from_secs(4)), move || {
+            // OPENGALAXY_ZRZUT_TYTUL=<fragment> – gra wskazana tytułem zamiast indeksu
+            let z = match std::env::var("OPENGALAXY_ZRZUT_TYTUL").ok().map(|t| t.to_lowercase()) {
+                Some(f) => {
+                    let s = st_z.lock().unwrap();
+                    let i = s.widok.iter().position(|&x| s.wpisy.get(x).is_some_and(|w| w.tytul.to_lowercase().contains(&f)));
+                    zrzut::Ustawienia { gra: i.map(|i| i as i32).or(z.gra), ..z.clone() }
+                }
+                None => z.clone(),
+            };
             if let Some(ok) = o.upgrade() {
                 if std::env::var_os("OPENGALAXY_ZRZUT_LOGOWANIE").is_some() {
                     ok.set_zalogowany(false);

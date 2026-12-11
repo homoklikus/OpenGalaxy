@@ -455,6 +455,9 @@ msgstr "Ostatnio grano"
 msgid "Last sync: {}"
 msgstr "Ostatnia synchronizacja: {}"
 
+msgid "Leaderboards"
+msgstr "Tabele wyników"
+
 msgid "Library"
 msgstr "Biblioteka"
 
@@ -487,6 +490,9 @@ msgstr "Wczytaj więcej"
 
 msgid "Loading game page…"
 msgstr "Wczytuję stronę gry…"
+
+msgid "Loading leaderboard…"
+msgstr "Wczytuję tabelę wyników…"
 
 msgid "Loading messages…"
 msgstr "Wczytuję wiadomości…"
@@ -568,6 +574,9 @@ msgstr "Brak powiadomień."
 
 msgid "No offline installers"
 msgstr "Brak instalatorów offline"
+
+msgid "No scores yet."
+msgstr "Nikt jeszcze nie ma wyniku."
 
 msgid "No version that can be installed on Linux."
 msgstr "Brak wersji do zainstalowania na Linuksie."
@@ -1049,6 +1058,9 @@ msgstr "Lista życzeń: {}"
 msgid "Write a message…"
 msgstr "Napisz wiadomość…"
 
+msgid "You"
+msgstr "Ty"
+
 msgid "You have the latest version."
 msgstr "Masz najnowszą wersję."
 
@@ -1126,6 +1138,12 @@ msgstr "wysłane {}, pobrane {}, konflikty {}, bez zmian {}"
 
 msgid "{} / 5 ({} reviews)"
 msgstr "{} / 5 ({} ocen)"
+
+msgid "{} entries · you have no score here yet"
+msgstr "wpisów: {} · nie masz tu jeszcze wyniku"
+
+msgid "{} entries · your rank: {}"
+msgstr "wpisów: {} · Twoje miejsce: {}"
 
 msgid "{} free"
 msgstr "{} wolne"
