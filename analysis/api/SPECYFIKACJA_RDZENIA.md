@@ -224,3 +224,10 @@ Z GalaxyCommunication.exe (GameplayHttpClient: `clients`, `users`, `leaderboards
   id użytkownika w SDK = id konta z bajtem typu 0x02. Token gry dostaje się tylko na posiadany produkt bazowy (inaczej 403
   „does not have the license”). Zapis wyniku z gry jeszcze nie sprawdzony na żywo.
 
+## Bezpieczeństwo usługi SDK (2026-12-14)
+Port 9977 nasłuchuje na 127.0.0.1, ale łączyć może się każdy lokalny program, a AUTH_INFO wydaje token gry i refresh token
+konta. Od tej wersji usługa: (1) przyjmuje tylko połączenia od programów tego samego użytkownika – właściciel gniazda klienta
+z `/proc/net/tcp` (w razie wątpliwości odmowa); (2) wydaje token tylko dla `client_id` gry uruchomionej przez `og graj`
+(z buildu gry i z jej `goggame-*.info`); inny `client_id` → odpowiedź z kodem 403. Usługa działa tylko w czasie gry.
+Pomysł zabezpieczenia jak w irori (`crates/gog-galaxy/src/peer.rs`), implementacja własna.
+

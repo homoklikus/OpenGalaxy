@@ -185,6 +185,7 @@ const KOD_NIEZAIMPLEMENTOWANE: u32 = 501;
 const KOD_BRAK_AUTORYZACJI: u32 = 401;
 const KOD_BLAD: u32 = 500;
 const KOD_KONFLIKT: u32 = 409;
+const KOD_ODMOWA: u32 = 403;
 const KOD_NIEDOSTEPNE: u32 = 503;
 
 #[derive(Clone, PartialEq, Message)]
@@ -482,6 +483,30 @@ fn uid_z_sdk(id: u64) -> u64 {
     id & 0x00ff_ffff_ffff_ffff
 }
 
+/// Czy po drugiej stronie połączenia z pętli zwrotnej jest program tego samego użytkownika.
+/// Właściciela gniazda klienta podaje tablica `/proc/net/tcp`.
+fn ten_sam_uzytkownik(s: &TcpStream) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(std::net::SocketAddr::V4(nasz)), Ok(std::net::SocketAddr::V4(ich))) = (s.local_addr(), s.peer_addr()) else { return false };
+    let Ok(ja) = std::fs::metadata("/proc/self").map(|m| m.uid()) else { return false };
+    let Ok(tablica) = std::fs::read_to_string("/proc/net/tcp") else { return false };
+    wlasciciel_gniazda(&tablica, ich, nasz) == Some(ja)
+}
+
+/// Adres w zapisie `/proc/net/tcp`: bajty IPv4 w kolejności pamięci (na x86 odwrócone) i port szesnastkowo.
+fn adres_tablicy(a: std::net::SocketAddrV4) -> String {
+    format!("{:08X}:{:04X}", u32::from_ne_bytes(a.ip().octets()), a.port())
+}
+
+/// Uid właściciela gniazda `lokalny` połączonego z `zdalny` (kolumny: sl local rem st … uid).
+fn wlasciciel_gniazda(tablica: &str, lokalny: std::net::SocketAddrV4, zdalny: std::net::SocketAddrV4) -> Option<u32> {
+    let (l, r) = (adres_tablicy(lokalny), adres_tablicy(zdalny));
+    tablica.lines().skip(1).find_map(|w| {
+        let k: Vec<&str> = w.split_whitespace().collect();
+        (k.len() > 7 && k[1].eq_ignore_ascii_case(&l) && k[2].eq_ignore_ascii_case(&r)).then(|| k[7].parse().ok()).flatten()
+    })
+}
+
 pub fn id_uzytkownika_sdk(uid: u64) -> u64 {
     (2u64 << 56) | (uid & 0x00ff_ffff_ffff_ffff)
 }
@@ -509,6 +534,8 @@ struct Gra {
 /// Wspólny stan usługi.
 pub struct Usluga {
     klient: Arc<Klient>,
+    /// `client_id` gier uruchomionych przez OpenGalaxy – tylko one dostają token (zob. [`Usluga::zezwol`]).
+    dozwolone: std::sync::Mutex<std::collections::HashSet<String>>,
     /// Ścieżka Windows do katalogu GalaxyPeer (`C:\ProgramData\GOG.com\Galaxy\redists\peer`), bez `msvc-…`.
     pub katalog_peer: String,
     pub zdarzenia: tokio::sync::mpsc::UnboundedSender<Zdarzenie>,
@@ -517,7 +544,15 @@ pub struct Usluga {
 impl Usluga {
     pub fn nowa(klient: Arc<Klient>, katalog_peer: String) -> (Arc<Self>, tokio::sync::mpsc::UnboundedReceiver<Zdarzenie>) {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        (Arc::new(Self { klient, katalog_peer, zdarzenia: tx }), rx)
+        (Arc::new(Self { klient, katalog_peer, zdarzenia: tx, dozwolone: Default::default() }), rx)
+    }
+
+    /// Pozwala grze o tym `client_id` pobrać token. Port 9977 jest dostępny dla każdego lokalnego programu,
+    /// więc usługa obsługuje wyłącznie gry, które OpenGalaxy samo uruchomiło.
+    pub fn zezwol(&self, client_id: &str) {
+        if !client_id.is_empty() {
+            self.dozwolone.lock().unwrap().insert(client_id.to_string());
+        }
     }
 
     /// Nasłuch na 127.0.0.1:9977. Kończy się błędem, gdy port jest zajęty (np. działa GOG Galaxy).
@@ -527,6 +562,12 @@ impl Usluga {
             .with_context(|| format!("port {PORT} zajęty – czy działa GOG Galaxy albo comet?"))?;
         loop {
             let (s, _) = l.accept().await?;
+            // tylko programy tego samego użytkownika (gra pod Wine działa jako on); w razie wątpliwości – odmowa
+            if !ten_sam_uzytkownik(&s) {
+                let _ = self.zdarzenia.send(Zdarzenie::Blad("odrzucono połączenie z programu innego użytkownika".into()));
+                drop(s);
+                continue;
+            }
             let u = self.clone();
             tokio::spawn(async move {
                 if let Err(e) = u.clone().obsluz(s).await {
@@ -596,6 +637,10 @@ impl Usluga {
             AUTH_INFO_REQUEST => {
                 let r = AuthInfoRequest::decode(b)?;
                 let cid = r.client_id.context("AUTH_INFO bez client_id")?;
+                if !self.dozwolone.lock().unwrap().contains(&cid) {
+                    let _ = self.zdarzenia.send(Zdarzenie::Blad(format!("odmowa tokenu dla klienta {cid}: to nie jest gra uruchomiona przez OpenGalaxy")));
+                    return Ok(Some((AUTH_INFO_RESPONSE, vec![], Some(KOD_ODMOWA))));
+                }
                 let sek = r.client_secret.unwrap_or_default();
                 let t = self.klient.tokeny().await?;
                 let url = format!(
@@ -853,6 +898,30 @@ fn chrono_teraz() -> i64 {
 
 #[cfg(test)]
 mod testy {
+    #[tokio::test]
+    async fn ten_sam_uzytkownik_na_prawdziwym_gniezdzie() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adres = l.local_addr().unwrap();
+        let _klient = tokio::net::TcpStream::connect(adres).await.unwrap();
+        let (s, _) = l.accept().await.unwrap();
+        assert!(super::ten_sam_uzytkownik(&s));
+    }
+
+    #[test]
+    fn wlasciciel_gniazda_z_tablicy() {
+        use std::net::{Ipv4Addr, SocketAddrV4};
+        let lo = |p| SocketAddrV4::new(Ipv4Addr::LOCALHOST, p);
+        let (klient, usluga) = (lo(40000), lo(9977));
+        let w = |a| super::adres_tablicy(a);
+        let t = format!(
+            "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: {}:{} 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1\n   1: {} {} 01 00000000:00000000 00:00000000 00000000  1001        0 2\n   2: {} {} 01 00000000:00000000 00:00000000 00000000  1000        0 3\n",
+            &w(usluga)[..8], &w(usluga)[9..], w(klient), w(usluga), w(usluga), w(klient)
+        );
+        assert_eq!(super::wlasciciel_gniazda(&t, klient, usluga), Some(1001));
+        assert_eq!(super::wlasciciel_gniazda(&t, usluga, klient), Some(1000));
+        assert_eq!(super::wlasciciel_gniazda(&t, lo(1), usluga), None);
+    }
+
     use super::*;
 
     #[test]

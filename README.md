@@ -80,7 +80,8 @@ Wine or Proton.
 - **Interface**: library with featured games, genre filters, grid and list views and a game panel; game pages with
   screenshots, DLC and changelog; downloads, friends and settings pages; system tray; Polish and English.
 - **Privacy**: no telemetry at all; presence ("playing …") is off by default; playtime, cloud saves and the SDK service can be
-  switched off.
+  switched off. The SDK service (port 9977) runs only while a game started by OpenGalaxy is running, answers only
+  programs of the same user and hands a game token only to that game.
 
 ## Usage
 

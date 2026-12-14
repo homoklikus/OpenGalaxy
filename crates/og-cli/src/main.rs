@@ -919,6 +919,22 @@ async fn uruchom_sdk(
     }
     let Ok(klient) = Klient::z_dysku() else { return };
     let (u, mut rx) = sdk::Usluga::nowa(std::sync::Arc::new(klient), u::KATALOG_PEER_WINDOWS.to_string());
+    // token dostaje tylko ta gra: client_id z jej buildu i z plików goggame-*.info w katalogu gry
+    let system = match g.znacznik.system.as_str() {
+        "osx" => og_core::instalacja::System::Osx,
+        _ => og_core::instalacja::System::Windows,
+    };
+    if let Ok((cid, _)) = og_core::instalacja::dane_klienta(k, &g.znacznik.product_id, system, g.znacznik.build_id.as_deref()).await {
+        u.zezwol(&cid);
+    }
+    for e in std::fs::read_dir(&g.katalog).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().to_string();
+        if n.starts_with("goggame-") && n.ends_with(".info") {
+            if let Some(cid) = std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| v["clientId"].as_str().map(String::from)) {
+                u.zezwol(&cid);
+            }
+        }
+    }
     tokio::spawn(async move {
         if let Err(e) = u.sluchaj().await {
             eprintln!("SDK: {e:#}");

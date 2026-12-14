@@ -83,7 +83,8 @@ potrzebują Wine lub Protona.
 - **Interfejs**: biblioteka z polecanymi grami, filtrami gatunków, widokiem siatki i listy oraz panelem gry; strony gier
   ze zrzutami ekranu, DLC i dziennikiem zmian; strony pobierania, znajomych i ustawień; zasobnik systemowy; język polski i angielski.
 - **Prywatność**: zero telemetrii; obecność („gra w …”) domyślnie wyłączona; zgłaszanie czasu gry, zapisy w chmurze
-  i usługę SDK można wyłączyć.
+  i usługę SDK można wyłączyć. Usługa SDK (port 9977) działa tylko w czasie gry uruchomionej przez OpenGalaxy,
+  obsługuje wyłącznie programy tego samego użytkownika i wydaje token tylko tej grze.
 
 ## Użycie
 
