@@ -1,6 +1,7 @@
 # Katalog API natywnego klienta GOG Galaxy 2.1.13.83
 
 Źródło: jawny tekst TLS (Frida na GnuTLS, `lab/frida/gadget_tls.js` + `watcher.cjs`) od startu procesów. Tokeny ukryte.
+Schematy (autoryzacja, parametry, stronicowanie, pola odpowiedzi) wszystkich 92 punktów: [SCHEMATY_API.md](SCHEMATY_API.md).
 Generowane: `analysis/api/` z `lab/mcp/siec/frida-tls-*.jsonl`. `{id}` = liczba (user/product id).
 
 | Metoda | Host | Ścieżka | Ile | Proces | Parametry | Status | Typ |
