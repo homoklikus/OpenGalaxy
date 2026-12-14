@@ -143,7 +143,7 @@ Kolumna *Argumenty* uzupełniana z nagrań (`lab/mcp/siec/most-*.jsonl`).
 | `StartGameUpdate` | `startGameUpdate` | | statycznie |
 | `UpdateNotifications` | `menuNotificationsCountChange` | | statycznie |
 | `UpdateSetting` | `updateSetting` | | statycznie |
-| `Verify` | `verify` | | statycznie |
+| `Verify` | `verify` | `{GameReleaseKey}` | nagrane |
 
 ## Inne nazwy widziane w client.js (do przypisania)
 

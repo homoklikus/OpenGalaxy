@@ -231,3 +231,18 @@ z `/proc/net/tcp` (w razie wątpliwości odmowa); (2) wydaje token tylko dla `cl
 (z buildu gry i z jej `goggame-*.info`); inny `client_id` → odpowiedź z kodem 403. Usługa działa tylko w czasie gry.
 Pomysł zabezpieczenia jak w irori (`crates/gog-galaxy/src/peer.rs`), implementacja własna.
 
+## Weryfikacja i naprawa w GOG Galaxy (nagranie 2026-12-14, Eye of the Beholder)
+- Front → natywny: `{"Command":"Verify","Arguments":{"GameReleaseKey":"gog_<id>"}}` (`VerifyRepairService.verifyInstallation`).
+- To zwykłe zadanie aktualizacji do tego samego buildu: `UpdateProductTask … [verify/repair]`, w kolejce `Type: ProductUpdate`;
+  stan produktu `operation state: repairing` (w trakcie przenoszenia `installation state: updatingUnplayable`).
+- Fazy `JobQueueStateChanged`: `None` → `InstallStarted` → `ScanningInstalledFiles` → `GettingFileList` → `DownloadingFiles`
+  → `MovingFiles` → `ExecutingSetup` → `Finalizing`.
+- Przebieg (log GalaxyClient): manifesty depotów bieżącego buildu („Found N file(s) … depot …”), potem
+  „Scanning (with rehashing) installation directory” – liczenie sum wszystkich zainstalowanych plików; do pobrania tylko
+  brakujące/niezgodne pliki (tu 1 plik: zależność `ISI` – `__redist\ISI\scriptinterpreter.exe`, 1,25 MB) do `!Temp`,
+  przeniesienie, globalne zależności przez usługę (`MoveAndVerifyGlobalDependencyRequest`), uruchomienie instalatorów
+  zależności i „support”, zapis `goggame-galaxyFileList.ini` i listy plików (43) w bazie.
+- OpenGalaxy (`og sprawdz`) robi to samo dla plików gry (MD5 każdego fragmentu, pobranie tylko złych/brakujących, pliki
+  `save\…` z flagą support nienadpisywane); redisty Windows (ISI, DirectX, VC++) świadomie pomija, a `goggame-galaxyFileList.ini`
+  nie jest potrzebny.
+

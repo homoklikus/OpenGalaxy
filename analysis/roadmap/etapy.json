@@ -54,10 +54,10 @@
     "tor": "Rozbiór GOG Galaxy",
     "nazwa": "Pobieranie i instalacja",
     "zakres": "content-system, depoty, łatki xdelta",
-    "postep": 90,
-    "stan": "w toku",
+    "postep": 100,
+    "stan": "zrobione",
     "bramka": "Nagrana instalacja i aktualizacja małej gry",
-    "gdzie": "Nagrana instalacja Eye of the Beholder: builds, manifesty zlib, secure_link, fragmenty z CDN, zależności (DOSBox), stan zadań i goggame-*.info. Reguły depotów, support i zależności potwierdzone własną implementacją; Linux: instalatory offline (api.gog.com downloads). Łatki binarne rozpisane z plików GalaxyClient.exe i sprawdzone na żywo: products/{id}/patches?_version=4, manifest łatki, DepotDiff, magazyn /patches/store, VCDIFF xdelta3. Brakuje: weryfikacji plików przez Galaxy (nagranie)."
+    "gdzie": "Nagrana instalacja Eye of the Beholder: builds, manifesty zlib, secure_link, fragmenty z CDN, zależności (DOSBox), stan zadań i goggame-*.info. Reguły depotów, support i zależności potwierdzone własną implementacją; Linux: instalatory offline (api.gog.com downloads). Łatki binarne rozpisane z plików GalaxyClient.exe i sprawdzone na żywo: products/{id}/patches?_version=4, manifest łatki, DepotDiff, magazyn /patches/store, VCDIFF xdelta3. Nagrana weryfikacja/naprawa (Verify → zadanie ProductUpdate [verify/repair], ponowne liczenie sum wszystkich plików, pobranie tylko złych, zapis goggame-galaxyFileList.ini) – zgodna z og sprawdz."
   },
   {
     "etap": "R6",
