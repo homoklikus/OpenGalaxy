@@ -1,35 +1,24 @@
-Second preview release of OpenGalaxy, an unofficial GOG client for Linux.
+Security update of OpenGalaxy, an unofficial GOG client for Linux. **Everyone on 0.1.0 or 0.2.0 should update.**
 
-## What's new since 0.1.0
+## Fixed
 
-- **Installer backup** – a new tab (and `og kopia`) that keeps the offline installers of every game you own on your own
-  disk, e.g. an external drive: Windows, Linux and/or macOS, in your language, with owned DLC and extras. It shows which
-  backups are missing or outdated, downloads the whole library in one queue, verifies every file against GOG's MD5
-  checksums, replaces older installer versions only after the new ones are verified and shows how full the backup disk is.
-  The backup is for your own use – please don't share the installers.
-- **Binary patches for game updates** – updates use GOG's xdelta3 patches where available, like GOG Galaxy, instead of
-  downloading every changed file in full (Prison Architect 101 → 102: 66 MB instead of 391 MB). Patches are checked
-  against MD5 checksums; if anything doesn't match, the whole file is downloaded as before.
-- **Leaderboards** – the SDK service now supports game leaderboards, and game pages get a *Leaderboards* tab with the top
-  players and your rank. `og wyniki <game>` shows them in the terminal.
-- **Fixes** – store side panel no longer overflows the window, sign-in screen cards fit their text and get a PL/EN
-  switch, a second install of the same game no longer hides the first one, code clean-up.
+- **SDK service token leak.** While a game started by OpenGalaxy was running, any local program could connect to the
+  Galaxy SDK service on `127.0.0.1:9977`, pose as any game you own and receive a game token and a refresh token for
+  your GOG account. The service now answers only programs running as the same user and hands out a token only to
+  the game OpenGalaxy launched; other requests are refused and reported. Thanks to irori, whose service guards its
+  port the same way, for the idea.
+
+Nothing else changed since 0.2.0 – see the [0.2.0 notes](https://github.com/homoklikus/OpenGalaxy/releases/tag/v0.2.0)
+for the installer backup, binary patches and leaderboards.
 
 ## Downloads
 
-- **`OpenGalaxy-x86_64.AppImage`** – portable version. Make it executable and run it:
-  ```sh
-  chmod +x OpenGalaxy-x86_64.AppImage
-  ./OpenGalaxy-x86_64.AppImage            # graphical client
-  ./OpenGalaxy-x86_64.AppImage og --help  # command-line tool
-  ```
-  Everything it writes stays next to the AppImage file: `config/`, `cache/`, `data/` (Wine prefixes), `Games/` and
-  `Installers/`. Keep it in a folder of its own. 0.1.0 AppImages can update themselves from *Settings → About*.
-- **`opengalaxy-linux-x86_64.tar.gz`** – the `opengalaxy` and `og` programs for a regular installation (XDG folders).
-  An empty file named `portable` next to them switches to the portable layout.
+- **`OpenGalaxy-x86_64.AppImage`** – portable version: `chmod +x OpenGalaxy-x86_64.AppImage` and run it
+  (`./OpenGalaxy-x86_64.AppImage og --help` for the command-line tool). Everything it writes stays next to the file.
+  Existing AppImages update themselves from *Settings → About → Check for updates*.
+- **`opengalaxy-linux-x86_64.tar.gz`** – `opengalaxy` and `og` for a regular installation (XDG folders).
 
-Each file has a matching `.sha256` checksum. Built on Ubuntu 22.04 (glibc 2.35 or newer required); needs fontconfig,
-and Wine or Proton for Windows games.
+Each file has a matching `.sha256` checksum. Requires glibc 2.35 or newer and fontconfig; Windows games need Wine or Proton.
 
 > OpenGalaxy is an unofficial, community-made client. It is not affiliated with, endorsed by or supported by
 > GOG sp. z o.o., the GOG store or CD PROJEKT.
