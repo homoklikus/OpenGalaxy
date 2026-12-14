@@ -944,11 +944,33 @@ async fn uruchom_sdk(
         while let Some(z) = rx.recv().await {
             match z {
                 sdk::Zdarzenie::Polaczono { client_id, .. } => println!("SDK: gra połączona (klient {client_id})."),
-                sdk::Zdarzenie::Osiagniecie { nazwa, opis } => println!("🏆 Osiągnięcie: {nazwa} – {opis}"),
+                sdk::Zdarzenie::Osiagniecie { nazwa, opis } => {
+                    println!("🏆 Osiągnięcie: {nazwa} – {opis}");
+                    let tytul = format!("🏆 {nazwa}");
+                    tokio::task::spawn_blocking(move || powiadom_pulpit(&tytul, &opis));
+                }
                 sdk::Zdarzenie::Blad(e) => eprintln!("SDK: {e}"),
             }
         }
     });
+}
+
+/// Powiadomienie pulpitu (freedesktop Notifications) – zamiast nakładki Galaxy w grze.
+/// `notify-send` (libnotify), a bez niego `gdbus` (GLib); brak obu albo sesji D-Bus nie jest błędem.
+fn powiadom_pulpit(tytul: &str, tresc: &str) {
+    use std::process::{Command, Stdio};
+    // serwery z „body-markup” (np. KDE Plasma) czytają treść jako znaczniki
+    let tresc = &tresc.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let cicho = |c: &mut Command| c.stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+    if cicho(Command::new("notify-send").args(["--app-name=OpenGalaxy", "--icon=opengalaxy", tytul, tresc])) {
+        return;
+    }
+    let tekst = |t: &str| format!("\"{}\"", t.replace('\\', "\\\\").replace('"', "\\\""));
+    cicho(Command::new("gdbus").args([
+        "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
+        "--method", "org.freedesktop.Notifications.Notify", "\"OpenGalaxy\"", "0", "\"opengalaxy\"", &tekst(tytul), &tekst(tresc),
+        "[]", "{}", "5000",
+    ]));
 }
 
 async fn osiagniecia(gra: &str) -> Result<()> {

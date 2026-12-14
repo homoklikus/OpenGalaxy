@@ -14,40 +14,40 @@
     "tor": "Rozbiór GOG Galaxy",
     "nazwa": "Most interfejs ↔ rdzeń",
     "zakres": "QWebChannel, polecenia legacy",
-    "postep": 50,
+    "postep": 75,
     "stan": "w toku",
     "bramka": "Każde ze 129 poleceń ma opisane argumenty potwierdzone nagraniem",
-    "gdzie": "Katalog 71 + 58 poleceń i obiekty http/legacy/application; argumenty znane dla kilku (GamesPiecesData, ActivityFeed)"
+    "gdzie": "Katalog 129 poleceń; argumenty opisane dla 86 (11 z nagrań, 75 z kodu frontu – analysis/tools/most_argumenty.py), 43 bez argumentów lub nieużywane w nagraniach"
   },
   {
     "etap": "R2",
     "tor": "Rozbiór GOG Galaxy",
     "nazwa": "API HTTP GOG",
     "zakres": "ruch natywny w jawnym tekście",
-    "postep": 65,
+    "postep": 90,
     "stan": "w toku",
     "bramka": "Każdy punkt API z przykładem żądania i odpowiedzi, autoryzacją i stronicowaniem",
-    "gdzie": "39 punktów API z nagrania startu plus endpoint czasu gry; 284 pary żądanie–odpowiedź; brak jeszcze części stronicowania i zapisu (POST) poza obecnością"
+    "gdzie": "analysis/api/SCHEMATY_API.md: 92 punkty z autoryzacją (token użytkownika / gry / podpisany adres), parametrami, stronicowaniem i schematem odpowiedzi z 1576 par żądanie–odpowiedź; plus punkty potwierdzone przez OpenGalaxy (łatki, tabele wyników, czat). Brakuje części żądań zapisu (POST) nienagranych w Galaxy"
   },
   {
     "etap": "R3",
     "tor": "Rozbiór GOG Galaxy",
     "nazwa": "Model danych",
     "zakres": "game pieces, klucze gier, bazy sqlite",
-    "postep": 65,
-    "stan": "w toku",
+    "postep": 100,
+    "stan": "zrobione",
     "bramka": "Opisany schemat GamesPiecesData i baz storage; bibliotekę da się odtworzyć z API",
-    "gdzie": "Reguły biblioteki potwierdzone na żywo; bazy storage otwarte (86 tabel galaxy-2.0.db, bufor etags.db z kluczem MD5 adresu); ponad 25 typów kawałków danych gry"
+    "gdzie": "analysis/MODEL_DANYCH.md: schemat wszystkich baz storage (galaxy-2.0.db – 85 tabel, jobs.db, etags), 48 typów kawałków danych gry ze schematem wartości, reguły biblioteki; OpenGalaxy odtwarza bibliotekę z API"
   },
   {
     "etap": "R4",
     "tor": "Rozbiór GOG Galaxy",
     "nazwa": "Protokoły binarne",
     "zakres": "pusher, klient ↔ usługa, SDK",
-    "postep": 65,
+    "postep": 90,
     "stan": "w toku",
     "bramka": "Dekoder ramek pushera i IPC klient ↔ usługa; protokół SDK zgodny z grami",
-    "gdzie": "Rozpisane: kanał SDK 9977 (ramki, nagłówek, przebieg) i pusher wss://notifications-pusher.gog.com (logowanie, tematy, zdarzenia – sprawdzone połączeniem OpenGalaxy). Brakuje: IPC klient ↔ GalaxyClientService, nakładki (overlay)."
+    "gdzie": "analysis/ipc/KOMUNIKACJA.md: wspólna ramka, klient ↔ GalaxyClientService (TCP 9978, zaufanie po ścieżce procesu, 11 par żądań – na Linuksie zbędne), nakładka (potoki, podprotokoły 3/6/7, polecenia frontu); pusher i SDK 9977 działają w OpenGalaxy; osiągnięcia jako powiadomienie pulpitu zamiast nakładki. Brak układu pól wiadomości client_service (protobuf-lite)"
   },
   {
     "etap": "R5",
