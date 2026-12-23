@@ -16,7 +16,7 @@ jobs:
       - name: System libraries for Slint
         run: |
           sudo apt-get update
-          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev desktop-file-utils
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release --locked
       - name: Package
