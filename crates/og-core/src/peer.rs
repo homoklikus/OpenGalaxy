@@ -28,7 +28,15 @@ struct Lista {
 struct Plik {
     path: String,
     resource: String,
+    /// Rozmiar archiwum ZIP.
     size: u64,
+    /// SHA-256 rozpakowanego pliku.
+    sha256: String,
+}
+
+fn sha256(b: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// Katalog z `msvc-*/GalaxyPeer*.dll`; pobiera brakujące pliki. Zwraca (katalog, wersja).
@@ -46,8 +54,9 @@ pub async fn zapewnij(http: &reqwest::Client) -> Result<(PathBuf, String)> {
     };
     for f in &lista.files {
         let wzgl = f.path.strip_prefix("peer/").unwrap_or(&f.path);
-        let cel = baza.join(wzgl);
-        if cel.is_file() {
+        let cel = baza.join(crate::instalacja::sciezka_wzgledna(wzgl)?);
+        // porównanie sum: uszkodzony plik i nowa wersja od GOG są pobierane ponownie
+        if fs::read(&cel).is_ok_and(|b| sha256(&b) == f.sha256) {
             continue;
         }
         let url = format!("{}/{}", lista.base_uri, f.resource);
@@ -59,10 +68,10 @@ pub async fn zapewnij(http: &reqwest::Client) -> Result<(PathBuf, String)> {
         let mut plik = a.by_index(0)?;
         let mut dane = Vec::new();
         plik.read_to_end(&mut dane)?;
-        fs::create_dir_all(cel.parent().unwrap())?;
-        let tmp = cel.with_extension("og-part");
-        fs::write(&tmp, dane)?;
-        fs::rename(tmp, &cel)?;
+        if sha256(&dane) != f.sha256 {
+            bail!("{}: niezgodna suma SHA-256", f.path);
+        }
+        sciezki::zapisz_atomowo(&cel, &dane)?;
     }
     Ok((baza, lista.version))
 }

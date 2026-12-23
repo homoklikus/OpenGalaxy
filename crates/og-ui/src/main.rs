@@ -73,6 +73,10 @@ struct Stan {
     gracze: HashMap<u64, String>,
     /// id gry, której strona jest otwarta
     strona_gry: String,
+    /// Zadania w tle zalogowanego konta (powiadomienia na żywo, znajomi) – do zatrzymania przy wylogowaniu.
+    zadania_konta: Vec<tokio::task::AbortHandle>,
+    /// Aktualizacje, o których użytkownik już wie: (id gry, wersja).
+    ogloszone: std::collections::HashSet<(String, String)>,
 }
 
 /// Stan strony sklepu.
@@ -92,6 +96,8 @@ struct Sklep {
 }
 
 type Wspolny = Arc<Mutex<Stan>>;
+/// Historia nawigacji: (strona, wybrana gra) i indeks bieżącej pozycji.
+type Historia = (Vec<(i32, i32)>, usize);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StanZad {
@@ -248,15 +254,155 @@ fn data(t: Option<i64>) -> String {
     t.map(|t| chmura::iso_z_czasu(t).get(..10).unwrap_or("").to_string()).unwrap_or_else(|| "—".into())
 }
 
+/// Zdekodowane obrazy z pamięci podręcznej. Rozmiar jest ograniczony: sklep i strony gier (zrzuty po kilka MB)
+/// zajmowałyby z czasem gigabajty. Obrazy widoczne na ekranie trzyma sam interfejs.
+#[derive(Default)]
+struct PamiecObrazow {
+    obrazy: HashMap<PathBuf, (Image, usize, u64)>,
+    bajty: usize,
+    zegar: u64,
+}
+
+const MAX_OBRAZOW: usize = 256 << 20;
+
+impl PamiecObrazow {
+    fn daj(&mut self, p: &PathBuf) -> Image {
+        self.zegar += 1;
+        if let Some(o) = self.obrazy.get_mut(p) {
+            o.2 = self.zegar;
+            return o.0.clone();
+        }
+        let Ok(i) = Image::load_from_path(p) else {
+            // uszkodzony plik (np. przerwany zapis) – usuwamy, zostanie pobrany ponownie
+            let _ = std::fs::remove_file(p);
+            return Image::default();
+        };
+        let r = i.size();
+        let b = r.width as usize * r.height as usize * 4;
+        self.obrazy.insert(p.clone(), (i.clone(), b, self.zegar));
+        self.bajty += b;
+        if self.bajty > MAX_OBRAZOW {
+            let mut wg_uzycia: Vec<(u64, PathBuf)> = self.obrazy.iter().map(|(k, v)| (v.2, k.clone())).collect();
+            wg_uzycia.sort();
+            for (_, k) in wg_uzycia {
+                if self.bajty <= MAX_OBRAZOW / 4 * 3 {
+                    break;
+                }
+                if let Some(v) = self.obrazy.remove(&k) {
+                    self.bajty -= v.1;
+                }
+            }
+        }
+        i
+    }
+}
+
 thread_local! {
-    static OBRAZY: RefCell<HashMap<PathBuf, Image>> = RefCell::new(HashMap::new());
+    static OBRAZY: RefCell<PamiecObrazow> = RefCell::default();
 }
 
 fn obraz(p: &Option<PathBuf>) -> Image {
     let Some(p) = p else { return Image::default() };
-    OBRAZY.with(|o| {
-        o.borrow_mut().entry(p.clone()).or_insert_with(|| Image::load_from_path(p).unwrap_or_default()).clone()
-    })
+    OBRAZY.with(|o| o.borrow_mut().daj(p))
+}
+
+/// Otwiera adres albo katalog w domyślnym programie; wątek odbiera kod wyjścia, żeby nie zostawał proces zombie.
+fn otworz(cel: impl AsRef<std::ffi::OsStr>) {
+    if let Ok(mut p) = std::process::Command::new("xdg-open").arg(cel).spawn() {
+        std::thread::spawn(move || p.wait());
+    }
+}
+
+/// Komunikat błędu `og` z dziennika uruchomienia (anyhow: „Error: …” i przyczyny).
+fn blad_z_dziennika(tekst: &str) -> Option<String> {
+    let i = tekst.rfind("Error: ")?;
+    let w: Vec<&str> = tekst[i + 7..].lines().map(str::trim).filter(|l| !l.is_empty() && *l != "Caused by:").take(3).collect();
+    Some(w.join(" – ").chars().take(300).collect())
+}
+
+/// Uruchamia grę przez `og graj`, a po jej zakończeniu odświeża bibliotekę (czas gry) albo pokazuje, czemu nie ruszyła.
+fn uruchom_gre(okno: &Weak<Okno>, stan: &Wspolny, rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, id: String, tytul: String, system: &str) {
+    let mut c = std::process::Command::new(og_bin());
+    c.args(["graj", &id, "--system", system]);
+    // dziennik ostatniego uruchomienia: ~/.local/share/opengalaxy/logi/{id}.log
+    let dziennik = sciezki::dane().ok().map(|d| d.join("logi").join(format!("{id}.log")));
+    let plik = dziennik.as_ref().and_then(|p| {
+        std::fs::create_dir_all(p.parent()?).ok()?;
+        std::fs::File::create(p).ok()
+    });
+    if let Some(f) = plik
+        && let Ok(f2) = f.try_clone() {
+            c.stdout(f).stderr(f2);
+        }
+    let mut p = match c.spawn() {
+        Ok(p) => p,
+        Err(e) => return powiadom(okno, tf("Cannot run og: {}", &[&e])),
+    };
+    powiadom(okno, tf("Starting {}…", &[&tytul]));
+    let (o, st, rt) = (okno.clone(), stan.clone(), rt.clone());
+    std::thread::spawn(move || {
+        if !p.wait().is_ok_and(|s| s.success()) {
+            let powod = dziennik.and_then(|p| std::fs::read(p).ok()).and_then(|b| blad_z_dziennika(&String::from_utf8_lossy(&b)));
+            powiadom(&o, tf("{} could not be started: {}", &[&tytul, &powod.unwrap_or_else(|| "?".into())]));
+        }
+        if k.as_ref().is_none_or(|k| !k.zamkniety()) {
+            rt.spawn(przeladuj(k, o, st));
+        }
+    });
+}
+
+/// Koniec sesji konta: zatrzymuje zadania w tle i usuwa z pamięci jego dane (gry, znajomych, rozmowy, sklep).
+fn zakoncz_sesje(okno: &Okno, stan: &Wspolny, k: Option<Arc<Klient>>) {
+    if let Some(k) = k {
+        k.zamknij();
+    }
+    {
+        let mut s = stan.lock().unwrap();
+        for z in s.zadania_konta.drain(..) {
+            z.abort();
+        }
+        for z in s.kolejka.iter().filter(|z| z.stan == StanZad::Pobiera) {
+            z.postep.wstrzymaj(false);
+            z.postep.anuluj();
+        }
+        s.kolejka.retain(|z| z.stan == StanZad::Pobiera);
+        s.wpisy.clear();
+        s.widok.clear();
+        s.polecane.clear();
+        s.zdarzenia.clear();
+        s.przeczytane = 0;
+        s.znajomi.clear();
+        s.czat = None;
+        s.wyniki_gry = None;
+        s.gracze.clear();
+        s.strona_gry.clear();
+        s.sklep = Sklep { pokolenie: s.sklep.pokolenie + 1, ..Default::default() };
+        s.kopia.wyczysc();
+    }
+    okno.set_uzytkownik("".into());
+    okno.set_konto_email("".into());
+    okno.set_ma_awatar(false);
+    okno.set_awatar(Image::default());
+    okno.set_znajomi(ModelRc::new(VecModel::from(Vec::<ZnajomyWiersz>::new())));
+    okno.set_czat_wiadomosci(ModelRc::new(VecModel::from(Vec::<WiadomoscCzatu>::new())));
+    okno.set_czat_znajomy(-1);
+    okno.set_sklep_produkty(ModelRc::new(VecModel::from(Vec::<ProduktKafel>::new())));
+    odswiez_widok(okno, stan);
+}
+
+/// Wartość `Exec=` w pliku .desktop: cudzysłów i znaki specjalne ze specyfikacji freedesktop.
+fn exec_desktop(p: &std::path::Path) -> String {
+    let mut w = String::from("\"");
+    for c in p.display().to_string().chars() {
+        match c {
+            // specyfikacja: znak poprzedza `\`, a sam `\` w pliku .desktop zapisuje się podwójnie
+            '"' | '`' | '$' => w.push_str(&format!("\\\\{c}")),
+            '\\' => w.push_str("\\\\\\\\"),
+            '%' => w.push_str("%%"),
+            c => w.push(c),
+        }
+    }
+    w + "\""
 }
 
 fn kafel(w: &Wpis) -> GraKafel {
@@ -496,7 +642,7 @@ async fn konto_uzytkownika(k: Arc<Klient>, o: Weak<Okno>) {
         None => None,
     };
     let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ok) = o.upgrade() {
+        if let Some(ok) = o.upgrade().filter(|_| !k.zamkniety()) {
             ok.set_uzytkownik(nazwa.into());
             ok.set_konto_email(email.into());
             if awatar.is_some() {
@@ -537,28 +683,28 @@ async fn pobierz_okladki(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny) {
         let s = stan.lock().unwrap();
         s.wpisy.iter().filter(|w| w.okladka.is_none()).filter_map(|w| Some((w.id.clone(), w.okladka_url.clone()?))).collect()
     };
-    for (n, (id, url)) in braki.into_iter().enumerate() {
-        // okładki gamesdb mają w adresie wzór {formatter}
-        // og-core podaje okładkę gamesdb w WebP; serwer obrazów GOG oddaje też JPG
-        let url = url.replace(".webp", ".jpg");
-        let p = kat.join(format!("{:x}.img", md5::compute(&url)));
-        if !p.is_file() {
-            match k.http().get(&url).send().await.and_then(|r| r.error_for_status()) {
-                Ok(r) => {
-                    if let Ok(b) = r.bytes().await {
-                        let _ = std::fs::write(&p, &b);
-                    }
-                }
-                Err(_) => continue,
+    use futures::StreamExt;
+    let (k, kat) = (&k, &kat);
+    let mut strumien = futures::stream::iter(braki)
+        .map(|(id, url)| async move {
+            // og-core podaje okładkę gamesdb w WebP; serwer obrazów GOG oddaje też JPG
+            let url = url.replace(".webp", ".jpg");
+            let p = kat.join(format!("{:x}.img", md5::compute(&url)));
+            if !p.is_file() {
+                let b = k.http().get(&url).send().await.ok()?.error_for_status().ok()?.bytes().await.ok()?;
+                sciezki::zapisz_atomowo(&p, &b).ok()?;
             }
+            Some((id, p))
+        })
+        .buffer_unordered(8);
+    let mut n = 0;
+    while let Some(w) = strumien.next().await {
+        let Some((id, p)) = w else { continue };
+        for w in stan.lock().unwrap().wpisy.iter_mut().filter(|w| w.id == id) {
+            w.okladka = Some(p.clone());
         }
-        {
-            let mut s = stan.lock().unwrap();
-            for w in s.wpisy.iter_mut().filter(|w| w.id == id) {
-                w.okladka = Some(p.clone());
-            }
-        }
-        if n % 8 == 7 {
+        n += 1;
+        if n % 8 == 0 {
             w_interfejsie(&okno, &stan, |_| {});
         }
     }
@@ -582,8 +728,13 @@ fn og_bin() -> PathBuf {
 async fn przeladuj(k: Option<Arc<Klient>>, okno: Weak<Okno>, stan: Wspolny) {
     w_interfejsie(&okno, &stan, |o| o.set_ladowanie(true));
     match wczytaj(k.as_deref()).await {
+        Ok(_) if k.as_ref().is_some_and(|k| k.zamkniety()) => {} // w międzyczasie wylogowano
         Ok(w) => {
-            stan.lock().unwrap().wpisy = w;
+            {
+                let mut s = stan.lock().unwrap();
+                s.wpisy = w;
+                s.offline = k.is_none();
+            }
             w_interfejsie(&okno, &stan, |o| o.set_ladowanie(false));
             if let Some(k) = k {
                 // aktualizacje zainstalowanych gier w tle
@@ -596,9 +747,14 @@ async fn przeladuj(k: Option<Arc<Klient>>, okno: Weak<Okno>, stan: Wspolny) {
                         .iter()
                         .flat_map(|w| w.instalacje.iter().map(|i| (w.id.clone(), i.clone())))
                         .collect();
-                    let auto = sciezki::UstawieniaOgolne::wczytaj().auto_aktualizacje;
+                    let ust = sciezki::UstawieniaOgolne::wczytaj();
+                    let auto = ust.auto_aktualizacje;
+                    let mut nowe = Vec::new();
                     for (id, g) in inst {
                         if let Ok(Some(wersja)) = instalacja::dostepna_aktualizacja(&k2, &g).await {
+                            if s2.lock().unwrap().ogloszone.insert((id.clone(), wersja.clone())) {
+                                nowe.push(format!("{} {wersja}", g.znacznik.tytul));
+                            }
                             let mut do_aktualizacji = None;
                             for w in s2.lock().unwrap().wpisy.iter_mut().filter(|w| w.id == id) {
                                 w.aktualizacja = Some(wersja.clone());
@@ -612,13 +768,24 @@ async fn przeladuj(k: Option<Arc<Klient>>, okno: Weak<Okno>, stan: Wspolny) {
                             }
                         }
                     }
+                    if !nowe.is_empty() && !auto && ust.powiadomienia_aktualizacje() {
+                        powiadom(&o2, tf("Updates available: {}", &[&nowe.join(", ")]));
+                    }
                     w_interfejsie(&o2, &s2, |_| {});
                 });
                 pobierz_polecane(k.clone(), okno.clone(), stan.clone()).await;
                 pobierz_okladki(k, okno, stan).await;
             }
         }
+        Err(_) if k.as_ref().is_some_and(|k| k.zamkniety()) => {}
         Err(e) => {
+            // bez sieci nadal pokazujemy zainstalowane gry, żeby dało się w nie grać
+            if stan.lock().unwrap().wpisy.is_empty()
+                && let Ok(w) = wczytaj(None).await {
+                    let mut s = stan.lock().unwrap();
+                    s.wpisy = w;
+                    s.offline = true;
+                }
             w_interfejsie(&okno, &stan, |o| o.set_ladowanie(false));
             powiadom(&okno, tf("Library: {}", &[&format!("{e:#}")]));
         }
@@ -790,7 +957,7 @@ async fn wykonaj_zadanie(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, z: Zad
         if let Ok(p) = &w
             && let Some(kat) = p.first().and_then(|x| x.sciezka.parent())
         {
-            let _ = std::process::Command::new("xdg-open").arg(kat).spawn();
+            otworz(kat);
         }
         if !anulowane && sciezki::UstawieniaOgolne::wczytaj().powiadomienia_pobieranie() {
             powiadom(&okno, format!("{}: {opis}", wpis.tytul));
@@ -816,7 +983,7 @@ async fn wykonaj_zadanie(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, z: Zad
     let anulowane = postep.anulowane();
     let opis = match &wynik {
         Ok(w) => tf("Done: {} {} ({}), {} files, {}", &[&w.tytul, &w.wersja, &w.system, &w.pliki, &mb(w.bajty)]),
-        Err(_) if anulowane => t("Cancelled – downloaded chunks were removed.").into(),
+        Err(_) if anulowane => t("Cancelled – installing again continues with the files already downloaded.").into(),
         Err(e) => tf("Error: {}", &[&format!("{e:#}")]),
     };
     let kat = wynik.as_ref().ok().and_then(|w| u::zainstalowane().into_iter().find(|g| g.znacznik.product_id == w.product_id && g.znacznik.system == w.system).map(|g| g.katalog));
@@ -841,7 +1008,7 @@ async fn obraz_z_sieci(http: &reqwest::Client, url: &str) -> Option<PathBuf> {
     let p = kat.join(format!("{:x}.img", md5::compute(url)));
     if !p.is_file() {
         let b = http.get(url).send().await.ok()?.error_for_status().ok()?.bytes().await.ok()?;
-        std::fs::write(&p, &b).ok()?;
+        sciezki::zapisz_atomowo(&p, &b).ok()?;
     }
     Some(p)
 }
@@ -928,7 +1095,8 @@ async fn wczytaj_tablice(_rt: &tokio::runtime::Handle, k: Arc<Klient>, o: Weak<O
         None => tf("{} entries · you have no score here yet", &[&razem]),
     };
     let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ok) = o.upgrade() {
+        // użytkownik mógł w międzyczasie wybrać inną tablicę
+        if let Some(ok) = o.upgrade().filter(|ok| ok.get_sg_tablica() == i) {
             ok.set_sg_wyniki(ModelRc::new(VecModel::from(wiersze)));
             ok.set_sg_wyniki_opis(opis.into());
         }
@@ -998,8 +1166,14 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
     };
     okno.set_sg_ladowanie(true);
     let o = okno.as_weak();
+    // odpowiedzi dla gry, której strony już nie ma na ekranie, są pomijane
+    let (st, id) = (stan.clone(), w.id.clone());
+    let aktualna = move || st.lock().unwrap().strona_gry == id;
     rt.spawn(async move {
         let wynik = og_core::sklep::szczegoly(&k, &w.id, jezyk::locale_gog()).await;
+        if !aktualna() {
+            return;
+        }
         // najpierw teksty, obrazy potem
         let s = match wynik {
             Ok(s) => s,
@@ -1042,7 +1216,8 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
             ok.set_sg_dlc(ModelRc::new(VecModel::from(d)));
         });
         if let Some(u) = tlo_url
-            && let Some(p) = obraz_z_sieci(k.http(), &u).await {
+            && let Some(p) = obraz_z_sieci(k.http(), &u).await
+            && aktualna() {
                 let o3 = o.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ok) = o3.upgrade() {
@@ -1059,6 +1234,9 @@ fn otworz_strone(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okn
             .buffered(6)
             .collect()
             .await;
+        if !aktualna() {
+            return;
+        }
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ok) = o.upgrade() {
                 let z: Vec<Image> = pliki.into_iter().flatten().map(|p| obraz(&Some(p))).collect();
@@ -1087,17 +1265,8 @@ const LIMITY_MB: [u64; 7] = [0, 1, 2, 5, 10, 25, 50];
 
 /// Wolne i zajęte miejsce na dysku z domyślnym katalogiem gier.
 fn odswiez_dysk(okno: &Okno) {
-    let Ok(mut kat) = instalacja::katalog_domyslny() else { return };
-    while !kat.exists() {
-        if !kat.pop() {
-            return;
-        }
-    }
-    let Ok(w) = std::process::Command::new("df").args(["-B1", "--output=size,avail"]).arg(&kat).output() else { return };
-    let tekst = String::from_utf8_lossy(&w.stdout);
-    let Some(linia) = tekst.lines().nth(1) else { return };
-    let liczby: Vec<u64> = linia.split_whitespace().filter_map(|x| x.parse().ok()).collect();
-    let [razem, wolne] = liczby[..] else { return };
+    let Ok(kat) = instalacja::katalog_domyslny() else { return };
+    let Some((razem, wolne)) = sciezki::dysk(&kat) else { return };
     let zajete = razem.saturating_sub(wolne);
     okno.set_dysk_wolne(tf("{} free", &[&gb(wolne)]).into());
     okno.set_dysk_opis(tf("{} used of {}", &[&gb(zajete), &gb(razem)]).into());
@@ -1118,8 +1287,8 @@ fn ustaw_autostart(wlacz: bool) -> Result<()> {
         std::fs::write(
             &plik,
             format!(
-                "[Desktop Entry]\nType=Application\nName=OpenGalaxy\nComment=GOG client for Linux\nExec=\"{}\" --zasobnik\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
-                exe.display()
+                "[Desktop Entry]\nType=Application\nName=OpenGalaxy\nComment=GOG client for Linux\nExec={} --zasobnik\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+                exec_desktop(&exe)
             ),
         )?;
     } else if plik.exists() {
@@ -1208,14 +1377,17 @@ fn szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, s
     };
     let o = okno.as_weak();
     let s = stan.clone();
+    // odpowiedź może przyjść, gdy zaznaczona jest już inna gra
+    let id = w.id.clone();
+    let zaznaczona = move |ok: &Okno| wpis_wybrany(&s, ok.get_wybrana()).is_some_and(|x| x.id == id);
     rt.spawn(async move {
         // dostępne systemy instalacji
         if w.gog && w.instalacje.is_empty()
             && let Ok(d) = instalacja::dostepnosc(&k, &w.id).await {
                 let sys: Vec<String> = d.systemy().iter().map(|x| x.cs().to_string()).collect();
-                let o2 = o.clone();
+                let (o2, z) = (o.clone(), zaznaczona.clone());
                 let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ok) = o2.upgrade() {
+                    if let Some(ok) = o2.upgrade().filter(z) {
                         let m: Vec<SharedString> = sys.iter().map(|x| x.into()).collect();
                         ok.set_systemy_wybranej(ModelRc::new(VecModel::from(m)));
                         ok.set_system_indeks(0);
@@ -1244,9 +1416,9 @@ fn szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, s
                                         pliki.push(p);
                                     }
                                 }
-                                let (o3, wszystkie) = (o.clone(), l.len());
+                                let (o3, wszystkie, zz) = (o.clone(), l.len(), zaznaczona.clone());
                                 let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(ok) = o3.upgrade() {
+                                    if let Some(ok) = o3.upgrade().filter(zz) {
                                         ok.set_osg_zdobyte(z as i32);
                                         ok.set_osg_wszystkie(wszystkie as i32);
                                         let ik: Vec<Image> = pliki.into_iter().map(|p| obraz(&Some(p))).collect();
@@ -1262,9 +1434,8 @@ fn szczegoly(rt: &tokio::runtime::Handle, k: Option<Arc<Klient>>, okno: &Okno, s
                 Err(_) => t("The game does not use Galaxy services.").into(),
             }
         };
-        let _ = s;
         let _ = slint::invoke_from_event_loop(move || {
-            if let Some(ok) = o.upgrade() {
+            if let Some(ok) = o.upgrade().filter(zaznaczona) {
                 ok.set_szczegoly_osiagniecia(tekst.into());
             }
         });
@@ -1312,9 +1483,10 @@ fn znajomi_i_pusher(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno
         }
     };
     let pierwsze = odswiez_znajomych.clone();
-    rt.spawn(async move { pierwsze().await });
-    rt.spawn(async move {
-        loop {
+    let wspolny = stan.clone();
+    let z1 = rt.spawn(async move { pierwsze().await }).abort_handle();
+    let z2 = rt.spawn(async move {
+        while !k.zamkniety() {
             let (s, o, odsw) = (stan.clone(), okno.clone(), odswiez_znajomych.clone());
             let mut do_odswiezenia = false;
             let _ = pusher::sluchaj(&k, pusher::TEMATY, |z| {
@@ -1328,7 +1500,15 @@ fn znajomi_i_pusher(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno
                     }
                 // własne wiadomości (z innego urządzenia) i zdarzenia techniczne nie trafiają do listy
                 if let Some((opis, dymek)) = opis {
-                    s.lock().unwrap().zdarzenia.push(opis.clone());
+                    {
+                        let mut s = s.lock().unwrap();
+                        s.zdarzenia.push(opis.clone());
+                        // lista pokazuje ostatnie 40; program potrafi działać w zasobniku tygodniami
+                        if s.zdarzenia.len() > 400 {
+                            s.zdarzenia.drain(..200);
+                            s.przeczytane = s.przeczytane.saturating_sub(200);
+                        }
+                    }
                     if dymek {
                         powiadom(&o, opis);
                     }
@@ -1344,6 +1524,7 @@ fn znajomi_i_pusher(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: Weak<Okno
             tokio::time::sleep(Duration::from_secs(10)).await;
         }
     });
+    wspolny.lock().unwrap().zadania_konta.extend([z1, z2.abort_handle()]);
 }
 
 /// Zdarzenie z serwera powiadomień w języku interfejsu: (tekst, czy pokazać dymek).
@@ -1432,9 +1613,8 @@ async fn wczytaj_rozmowe(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, pokoj:
     }
     match wynik {
         Ok(l) => {
-            if let Some(ost) = l.last().filter(|w| w.od_id != moj) {
-                let _ = czat::przeczytane(&k, &pokoj, &ost.id).await;
-            }
+            let ostatnia = l.last().filter(|w| w.od_id != moj).map(|w| w.id.clone());
+            let rt = tokio::runtime::Handle::current();
             let mut poprzedni_dzien = String::new();
             let wiersze: Vec<(String, bool, String, String, String)> = l
                 .iter()
@@ -1454,6 +1634,11 @@ async fn wczytaj_rozmowe(k: Arc<Klient>, okno: Weak<Okno>, stan: Wspolny, pokoj:
                     ok.set_czat_wiadomosci(ModelRc::new(VecModel::from(m)));
                     ok.set_czat_ladowanie(false);
                     ok.set_czat_stan("".into());
+                    // przeczytane tylko wtedy, gdy rozmowa jest naprawdę na ekranie (nie w tle ani w zasobniku)
+                    if let Some(id) = ostatnia
+                        && ok.get_strona() == 3 && ok.window().is_visible() {
+                            rt.spawn(async move { czat::przeczytane(&k, &pokoj, &id).await });
+                        }
                 }
             });
         }
@@ -1547,10 +1732,10 @@ fn sklep_wczytaj(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan:
             Some(x) => x,
             None => {
                 let (x, pos, lz) = if anonim() {
-                    (("US".to_string(), "USD".to_string()), Default::default(), Default::default())
+                    (Ok(("US".to_string(), "USD".to_string())), Default::default(), Default::default())
                 } else {
                     (
-                        sklep::kraj_i_waluta(&k).await.unwrap_or_else(|_| ("US".into(), "USD".into())),
+                        sklep::kraj_i_waluta(&k).await,
                         sklep::posiadane(&k).await.unwrap_or_default(),
                         sklep::lista_zyczen(&k).await.unwrap_or_default(),
                     )
@@ -1558,8 +1743,9 @@ fn sklep_wczytaj(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan:
                 let mut s = st.lock().unwrap();
                 s.sklep.posiadane = pos;
                 s.sklep.lista_zyczen = lz;
-                s.sklep.kraj_waluta = Some(x.clone());
-                x
+                // po błędzie ceny w USD tylko w tym zapytaniu – następne spróbuje ponownie
+                s.sklep.kraj_waluta = x.as_ref().ok().cloned();
+                x.unwrap_or_else(|_| ("US".into(), "USD".into()))
             }
         };
         let z = sklep::ZapytanieKatalogu { fraza, kolejnosc, gatunek, strona, kraj: kw.0, waluta: kw.1, jezyk: jezyk::locale_gog().into() };
@@ -1734,8 +1920,8 @@ fn zainstaluj_integracje_pulpitu() -> Result<()> {
     }
     let exe = sciezki::plik_programu().ok_or_else(|| anyhow::anyhow!("no executable path"))?;
     let wpis = format!(
-        "[Desktop Entry]\nType=Application\nName=OpenGalaxy\nGenericName=GOG client\nComment=GOG client for Linux\nComment[pl]=Klient GOG dla Linuksa\nExec=\"{}\"\nIcon=opengalaxy\nTerminal=false\nCategories=Game;\nStartupWMClass=opengalaxy\n",
-        exe.display()
+        "[Desktop Entry]\nType=Application\nName=OpenGalaxy\nGenericName=GOG client\nComment=GOG client for Linux\nComment[pl]=Klient GOG dla Linuksa\nExec={}\nIcon=opengalaxy\nTerminal=false\nCategories=Game;\nStartupWMClass=opengalaxy\n",
+        exec_desktop(&exe)
     );
     let kat = dane.join("applications");
     let plik = kat.join("opengalaxy.desktop");
@@ -1905,17 +2091,23 @@ fn main() -> Result<()> {
         h.spawn(przeladuj(k, okno.as_weak(), stan.clone()));
     };
 
-    if Tokeny::wczytaj()?.is_some() {
-        let k = Arc::new(Klient::z_dysku()?);
-        *klient.borrow_mut() = Some(k.clone());
-        start(&okno, Some(k));
+    match Tokeny::wczytaj() {
+        Ok(Some(_)) => {
+            let k = Arc::new(Klient::z_dysku()?);
+            *klient.borrow_mut() = Some(k.clone());
+            start(&okno, Some(k));
+        }
+        Ok(None) => {}
+        // uszkodzony plik konta: strona logowania z wyjaśnieniem zamiast cichego zakończenia programu
+        Err(e) => okno.set_komunikat_logowania(tf("Sign in again: {}", &[&format!("{e:#}")]).into()),
     }
 
     okno.on_otworz_przegladarke(|| {
-        let _ = std::process::Command::new("xdg-open").arg(konto::url_logowania()).spawn();
+        otworz(konto::url_logowania());
     });
     {
         let (o, h2, kl, st) = (okno.as_weak(), h.clone(), klient.clone(), stan.clone());
+        let trwa = Rc::new(std::cell::Cell::new(false));
         okno.on_zaloguj(move |kod| {
             let o = o.clone();
             let kod = match konto::kod_z_wejscia(&kod) {
@@ -1927,29 +2119,43 @@ fn main() -> Result<()> {
                     return;
                 }
             };
-            let wynik = h2.block_on(async {
+            if trwa.replace(true) {
+                return;
+            }
+            if let Some(ok) = o.upgrade() {
+                ok.set_komunikat_logowania(t("Signing in…").into());
+            }
+            // w tle – powolna sieć nie może zamrozić okna
+            let zadanie = h2.spawn(async move {
                 let t = konto::wymien_kod(&Klient::nowy_http()?, &kod).await?;
                 t.zapisz()?;
                 Klient::z_dysku()
             });
-            match wynik {
-                Ok(k) => {
-                    let k = Arc::new(k);
-                    *kl.borrow_mut() = Some(k.clone());
-                    if let Some(ok) = o.upgrade() {
-                        ok.set_zalogowany(true);
-                        st.lock().unwrap().offline = false;
-                        h2.spawn(konto_uzytkownika(k.clone(), o.clone()));
-                        znajomi_i_pusher(&h2, k.clone(), o.clone(), st.clone());
-                        h2.spawn(przeladuj(Some(k), o.clone(), st.clone()));
+            let (kl, st, h2, trwa) = (kl.clone(), st.clone(), h2.clone(), trwa.clone());
+            let _ = slint::spawn_local(async move {
+                let wynik = zadanie.await.unwrap_or_else(|e| Err(e.into()));
+                trwa.set(false);
+                match wynik {
+                    Ok(k) => {
+                        let k = Arc::new(k);
+                        let poprzedni = kl.replace(Some(k.clone()));
+                        if let Some(ok) = o.upgrade() {
+                            zakoncz_sesje(&ok, &st, poprzedni);
+                            ok.set_komunikat_logowania("".into());
+                            ok.set_zalogowany(true);
+                            st.lock().unwrap().offline = false;
+                            h2.spawn(konto_uzytkownika(k.clone(), o.clone()));
+                            znajomi_i_pusher(&h2, k.clone(), o.clone(), st.clone());
+                            h2.spawn(przeladuj(Some(k), o.clone(), st.clone()));
+                        }
+                    }
+                    Err(e) => {
+                        if let Some(ok) = o.upgrade() {
+                            ok.set_komunikat_logowania(tf("Sign-in failed: {}", &[&format!("{e:#}")]).into());
+                        }
                     }
                 }
-                Err(e) => {
-                    if let Some(ok) = o.upgrade() {
-                        ok.set_komunikat_logowania(tf("Sign-in failed: {}", &[&format!("{e:#}")]).into());
-                    }
-                }
-            }
+            });
         });
     }
     {
@@ -1964,18 +2170,22 @@ fn main() -> Result<()> {
         });
     }
     {
-        let (o, kl) = (okno.as_weak(), klient.clone());
+        let (o, kl, st) = (okno.as_weak(), klient.clone(), stan.clone());
         okno.on_wyloguj(move || {
-            let _ = Tokeny::usun();
-            *kl.borrow_mut() = None;
+            // najpierw klient: odświeżenie tokenu w tle zapisałoby konto z powrotem na dysk
+            let k = kl.take();
             if let Some(ok) = o.upgrade() {
+                zakoncz_sesje(&ok, &st, k);
                 ok.set_zalogowany(false);
+            }
+            if let Err(e) = Tokeny::usun() {
+                powiadom(&o, tf("Settings: {}", &[&format!("{e:#}")]));
             }
         });
     }
     {
         // historia nawigacji: (strona, wybrana gra), indeks bieżącej pozycji
-        let historia: Rc<RefCell<(Vec<(i32, i32)>, usize)>> = Rc::new(RefCell::new((vec![(0, -1)], 0)));
+        let historia: Rc<RefCell<Historia>> = Rc::new(RefCell::new((vec![(0, -1)], 0)));
         let przejdz = |ok: &Okno, (strona, wybrana): (i32, i32)| {
             match strona {
                 0 | 1 => {
@@ -1988,7 +2198,7 @@ fn main() -> Result<()> {
                 s => ok.set_strona(s),
             }
         };
-        let odswiez_przyciski = |ok: &Okno, h: &(Vec<(i32, i32)>, usize)| {
+        let odswiez_przyciski = |ok: &Okno, h: &Historia| {
             ok.set_mozna_wstecz(h.1 > 0);
             ok.set_mozna_dalej(h.1 + 1 < h.0.len());
         };
@@ -2092,19 +2302,14 @@ fn main() -> Result<()> {
         });
     }
     {
-        let (o, st) = (okno.as_weak(), stan.clone());
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
         okno.on_graj(move |i| {
             let Some(w) = wpis_wybrany(&st, i) else { return };
             let Some(g) = w.instalacje.first() else {
                 powiadom(&o, tf("{} is not installed.", &[&w.tytul]));
                 return;
             };
-            let mut c = std::process::Command::new(og_bin());
-            c.args(["graj", &w.id, "--system", &g.znacznik.system]);
-            match c.spawn() {
-                Ok(_) => powiadom(&o, tf("Starting {}…", &[&w.tytul])),
-                Err(e) => powiadom(&o, tf("Cannot run og: {}", &[&e])),
-            }
+            uruchom_gre(&o, &st, &h2, kl.borrow().clone(), w.id.clone(), w.tytul.clone(), &g.znacznik.system);
         });
     }
     {
@@ -2144,21 +2349,39 @@ fn main() -> Result<()> {
     }
     {
         let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
-        okno.on_odinstaluj(move |i| {
-            let Some(w) = wpis_wybrany(&st, i) else { return };
-            let Some(g) = w.instalacje.first() else { return };
-            match instalacja::odinstaluj(g, false) {
-                Ok((n, zostalo)) => powiadom(
-                    &o,
-                    format!(
-                        "{}{}",
-                        tf("Uninstalled {}: {} files", &[&w.tytul, &n]),
-                        if zostalo.is_empty() { String::new() } else { tf(", {} files created by the game remain (saves)", &[&zostalo.len()]) }
+        // instalacja, o którą pyta okno potwierdzenia (zaznaczenie na liście może się w tym czasie zmienić)
+        let wskazana: Rc<RefCell<Option<Zainstalowana>>> = Rc::default();
+        {
+            let (o, st, wskazana) = (o.clone(), st.clone(), wskazana.clone());
+            okno.on_odinstaluj_zapytaj(move |i| {
+                let (Some(ok), Some(w)) = (o.upgrade(), wpis_wybrany(&st, i)) else { return };
+                let Some(g) = w.instalacje.first() else { return };
+                ok.set_usun_tytul(format!("{} ({})", w.tytul, g.znacznik.system).into());
+                ok.set_usun_katalog(g.katalog.display().to_string().into());
+                *wskazana.borrow_mut() = Some(g.clone());
+                ok.set_usun_widoczny(true);
+            });
+        }
+        okno.on_odinstaluj(move || {
+            let Some(g) = wskazana.take() else { return };
+            let (o, st, k) = (o.clone(), st.clone(), kl.borrow().clone());
+            // w tle: usuwanie dużej gry trwa
+            h2.spawn(async move {
+                let tytul = g.znacznik.tytul.clone();
+                let wynik = tokio::task::spawn_blocking(move || instalacja::odinstaluj(&g, false)).await.unwrap_or_else(|e| Err(e.into()));
+                match wynik {
+                    Ok((n, zostalo)) => powiadom(
+                        &o,
+                        format!(
+                            "{}{}",
+                            tf("Uninstalled {}: {} files", &[&tytul, &n]),
+                            if zostalo.is_empty() { String::new() } else { tf(", {} files created by the game remain (saves)", &[&zostalo.len()]) }
+                        ),
                     ),
-                ),
-                Err(e) => powiadom(&o, tf("Uninstall: {}", &[&format!("{e:#}")])),
-            }
-            h2.spawn(przeladuj(kl.borrow().clone(), o.clone(), st.clone()));
+                    Err(e) => powiadom(&o, tf("Uninstall: {}", &[&format!("{e:#}")])),
+                }
+                przeladuj(k, o, st).await;
+            });
         });
     }
     {
@@ -2217,7 +2440,8 @@ fn main() -> Result<()> {
                     Err(e) => (vec![], tf("Error: {}", &[&format!("{e:#}")]), vec![]),
                 };
                 let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ok) = o2.upgrade() {
+                    // okno mogło w międzyczasie zostać otwarte dla innej gry
+                    if let Some(ok) = o2.upgrade().filter(|ok| ok.get_dlg_tytul() == w.tytul.as_str() && ok.get_dlg_instalator() == tylko_instalator) {
                         ustaw_jezyki(&ok, jezyki);
                         ok.set_dlg_systemy(ModelRc::new(VecModel::from(systemy.into_iter().map(SharedString::from).collect::<Vec<_>>())));
                         ok.set_dlg_system_indeks(0);
@@ -2244,7 +2468,8 @@ fn main() -> Result<()> {
                     }
                 };
                 let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ok) = o2.upgrade() {
+                    let wybrany = |ok: &Okno| slint::Model::row_data(&ok.get_dlg_systemy(), ok.get_dlg_system_indeks() as usize);
+                    if let Some(ok) = o2.upgrade().filter(|ok| ok.get_dlg_tytul() == w.tytul.as_str() && wybrany(ok).as_ref() == Some(&sys)) {
                         ustaw_jezyki(&ok, jezyki);
                     }
                 });
@@ -2369,24 +2594,19 @@ fn main() -> Result<()> {
         okno.on_otworz_folder_ukonczonego(move |i| {
             let s = st.lock().unwrap();
             if let Some(k) = indeks_w_kolejce(&s, i, true).and_then(|i| s.kolejka[i].katalog_wyniku.clone()) {
-                let _ = std::process::Command::new("xdg-open").arg(k).spawn();
+                otworz(k);
             }
         });
     }
     {
-        let (o, st) = (okno.as_weak(), stan.clone());
+        let (o, st, h2, kl) = (okno.as_weak(), stan.clone(), h.clone(), klient.clone());
         okno.on_graj_ukonczone(move |i| {
-            let (id, system) = {
+            let (id, tytul, system) = {
                 let s = st.lock().unwrap();
                 let Some(z) = indeks_w_kolejce(&s, i, true).map(|i| &s.kolejka[i]) else { return };
-                (z.wpis.id.clone(), z.system.clone())
+                (z.wpis.id.clone(), z.wpis.tytul.clone(), z.system.clone())
             };
-            let mut c = std::process::Command::new(og_bin());
-            c.args(["graj", &id, "--system", &system]);
-            match c.spawn() {
-                Ok(_) => powiadom(&o, tf("Starting {}…", &[&id])),
-                Err(e) => powiadom(&o, tf("Cannot run og: {}", &[&e])),
-            }
+            uruchom_gre(&o, &st, &h2, kl.borrow().clone(), id, tytul, &system);
         });
     }
     {
@@ -2477,8 +2697,8 @@ fn main() -> Result<()> {
     {
         let st = stan.clone();
         okno.on_sklep_kup(move |i| {
-            if let Some(p) = st.lock().unwrap().sklep.produkty.get(i as usize) {
-                let _ = std::process::Command::new("xdg-open").arg(&p.link).spawn();
+            if let Some(p) = st.lock().unwrap().sklep.produkty.get(i as usize).filter(|p| p.link.starts_with("https://")) {
+                otworz(&p.link);
             }
         });
     }
@@ -2538,13 +2758,13 @@ fn main() -> Result<()> {
     okno.on_otworz_katalog(|k| {
         let p = PathBuf::from(k.as_str());
         let _ = std::fs::create_dir_all(&p);
-        let _ = std::process::Command::new("xdg-open").arg(p).spawn();
+        otworz(p);
     });
     okno.on_zarzadzaj_kontem(|| {
-        let _ = std::process::Command::new("xdg-open").arg("https://www.gog.com/account/settings").spawn();
+        otworz("https://www.gog.com/account/settings");
     });
     okno.on_utworz_konto(|| {
-        let _ = std::process::Command::new("xdg-open").arg("https://www.gog.com/").spawn();
+        otworz("https://www.gog.com/");
     });
     // łączna prędkość pobierania i wykres z ostatniej minuty
     let zegar_predkosci = slint::Timer::default();
@@ -2589,7 +2809,7 @@ fn main() -> Result<()> {
         let st = stan.clone();
         okno.on_otworz_folder(move |i| {
             if let Some(g) = wpis_wybrany(&st, i).and_then(|w| w.instalacje.first().cloned()) {
-                let _ = std::process::Command::new("xdg-open").arg(&g.katalog).spawn();
+                otworz(&g.katalog);
             }
         });
     }
@@ -2755,6 +2975,12 @@ fn main() -> Result<()> {
                 None => z.clone(),
             };
             if let Some(ok) = o.upgrade() {
+                // OPENGALAXY_ZRZUT_AKCJA=usun|wyloguj – okno potwierdzenia odinstalowania albo wylogowanie
+                match std::env::var("OPENGALAXY_ZRZUT_AKCJA").as_deref() {
+                    Ok("usun") => ok.invoke_odinstaluj_zapytaj(ok.get_wybrana()),
+                    Ok("wyloguj") => ok.invoke_wyloguj(),
+                    _ => {}
+                }
                 if std::env::var_os("OPENGALAXY_ZRZUT_LOGOWANIE").is_some() {
                     ok.set_zalogowany(false);
                 }
@@ -2842,4 +3068,22 @@ fn wiersze_tagow(tagi: &[SharedString], szerokosc: f32) -> Vec<WierszTagow> {
 /// e-maila, awatara, posiadanych gier i lokalnych ścieżek; sklep w USD.
 fn anonim() -> bool {
     std::env::var_os("OPENGALAXY_ZRZUT").is_some() && std::env::var_os("OPENGALAXY_ZRZUT_ANONIM").is_some()
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn powod_z_dziennika() {
+        let d = "Uruchamiam X\nError: nie znaleziono Wine\n\nCaused by:\n    brak pliku\n";
+        assert_eq!(blad_z_dziennika(d).unwrap(), "nie znaleziono Wine – brak pliku");
+        assert!(blad_z_dziennika("Koniec gry").is_none());
+    }
+
+    #[test]
+    fn exec_w_pliku_desktop() {
+        assert_eq!(exec_desktop(std::path::Path::new("/a b/og")), "\"/a b/og\"");
+        assert_eq!(exec_desktop(std::path::Path::new("/50%/$x")), "\"/50%%/\\\\$x\"");
+    }
 }

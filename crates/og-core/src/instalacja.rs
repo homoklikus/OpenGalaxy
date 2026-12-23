@@ -135,7 +135,7 @@ async fn buildy(k: &Klient, id: &str, s: System) -> Result<Vec<Build>> {
     let url = format!("{CONTENT_SYSTEM}/products/{id}/os/{}/builds?generation=2", s.cs());
     let v: Value = match k.get_json(&url).await {
         Ok(v) => v,
-        Err(e) if format!("{e}").contains("404") => return Ok(vec![]),
+        Err(e) if format!("{e}").contains("HTTP 404") => return Ok(vec![]),
         Err(e) => return Err(e),
     };
     Ok(v["items"]
@@ -241,8 +241,10 @@ static WIADRO: std::sync::Mutex<Option<(std::time::Instant, f64)>> = std::sync::
 
 /// Ustawia wspólny limit prędkości pobierania (B/s, 0 = bez limitu).
 pub fn ustaw_limit(bajtow_na_sekunde: u64) {
-    LIMIT.store(bajtow_na_sekunde, Ordering::Relaxed);
-    *WIADRO.lock().unwrap() = None;
+    // ta sama wartość (odświeżanie co minutę) nie może zerować wiadra – limit byłby przekraczany
+    if LIMIT.swap(bajtow_na_sekunde, Ordering::Relaxed) != bajtow_na_sekunde {
+        *WIADRO.lock().unwrap() = None;
+    }
 }
 
 pub fn limit() -> u64 {
@@ -269,18 +271,27 @@ impl Postep {
     pub fn anulowane(&self) -> bool {
         self.anuluj.load(Ordering::Relaxed)
     }
-    /// Zalicza pobrane bajty, czeka podczas pauzy, pilnuje limitu prędkości; błąd po anulowaniu.
-    async fn przyjmij(&self, n: u64) -> Result<()> {
+    /// Odejmuje bajty, które trzeba pobrać od nowa.
+    fn cofnij(&self, n: u64) {
+        #[allow(deprecated)] // następca (try_update) jest dopiero w najnowszym Ruście
+        let _ = self.bajty.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |x| Some(x.saturating_sub(n)));
+    }
+    /// Zalicza bajty, które już są na dysku; czeka podczas pauzy, błąd po anulowaniu.
+    async fn przyjmij_bez_limitu(&self, n: u64) -> Result<()> {
         self.bajty.fetch_add(n, Ordering::Relaxed);
         loop {
             if self.anulowane() {
                 bail!("pobieranie anulowane");
             }
             if !self.wstrzymane() {
-                break;
+                return Ok(());
             }
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         }
+    }
+    /// Zalicza pobrane bajty, czeka podczas pauzy, pilnuje limitu prędkości; błąd po anulowaniu.
+    async fn przyjmij(&self, n: u64) -> Result<()> {
+        self.przyjmij_bez_limitu(n).await?;
         let l = limit();
         if l > 0 {
             let czekaj = {
@@ -312,7 +323,7 @@ fn hex_md5(dane: &[u8]) -> String {
 }
 
 /// Ścieżka z manifestu (separator `\`) → bezpieczna ścieżka względna.
-fn sciezka_wzgledna(p: &str) -> Result<PathBuf> {
+pub(crate) fn sciezka_wzgledna(p: &str) -> Result<PathBuf> {
     let mut out = PathBuf::new();
     for c in p.split(['\\', '/']) {
         match c {
@@ -350,8 +361,16 @@ async fn pobierz_zlib_json(k: &Klient, urls: &[String]) -> Result<Value> {
     Err(ostatni)
 }
 
-fn meta_url(baza: &str, hash: &str) -> String {
-    format!("{baza}/content-system/v2/meta/{}/{}/{hash}", &hash[0..2], &hash[2..4])
+/// `aa/bb/aabb…` – ścieżka obiektu w magazynie content-system.
+fn sciezka_hash(hash: &str) -> Result<String> {
+    if hash.len() < 4 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("niepoprawny identyfikator w manifeście: {hash}");
+    }
+    Ok(format!("{}/{}/{hash}", &hash[0..2], &hash[2..4]))
+}
+
+fn meta_url(baza: &str, hash: &str) -> Result<String> {
+    Ok(format!("{baza}/content-system/v2/meta/{}", sciezka_hash(hash)?))
 }
 
 // ---------------------------------------------------------------- content-system v2 (windows, osx)
@@ -387,15 +406,42 @@ struct Cdn {
 
 /// Skąd brać fragmenty: magazyn gry (podpisane adresy z secure_link) albo publiczny magazyn zależności.
 enum Zrodlo {
-    Gra(Arc<Vec<Cdn>>),
+    Gra(Magazyn),
     Zaleznosci(Vec<String>),
 }
 
+/// Magazyn gry z podpisanymi adresami. Podpis wygasa, więc przy długim pobieraniu (albo po pauzie) jest odnawiany.
+struct Magazyn {
+    produkt: String,
+    root: String,
+    adresy: tokio::sync::Mutex<(std::time::Instant, Arc<Vec<Cdn>>)>,
+}
+
+impl Magazyn {
+    async fn nowy(k: &Klient, produkt: &str, root: &str) -> Result<Self> {
+        let c = secure_link_z(k, produkt, root).await?;
+        Ok(Self { produkt: produkt.into(), root: root.into(), adresy: tokio::sync::Mutex::new((std::time::Instant::now(), Arc::new(c))) })
+    }
+
+    /// Nowe podpisy, o ile nikt ich nie odnowił od chwili `z_kiedy` (kilka fragmentów odkrywa to naraz).
+    async fn odnow(&self, k: &Klient, z_kiedy: std::time::Instant) -> Result<()> {
+        let mut a = self.adresy.lock().await;
+        if a.0 == z_kiedy {
+            *a = (std::time::Instant::now(), Arc::new(secure_link_z(k, &self.produkt, &self.root).await?));
+        }
+        Ok(())
+    }
+}
+
 impl Zrodlo {
-    fn adresy(&self, rel: &str) -> Vec<String> {
+    /// Adresy fragmentu i chwila wydania podpisów (magazyn gry).
+    async fn adresy(&self, rel: &str) -> (Vec<String>, Option<std::time::Instant>) {
         match self {
-            Zrodlo::Gra(c) => c.iter().map(|c| c.url(rel)).collect(),
-            Zrodlo::Zaleznosci(bazy) => bazy.iter().map(|b| format!("{b}/content-system/v2/dependencies/store/{rel}")).collect(),
+            Zrodlo::Gra(m) => {
+                let a = m.adresy.lock().await;
+                (a.1.iter().map(|c| c.url(rel)).collect(), Some(a.0))
+            }
+            Zrodlo::Zaleznosci(bazy) => (bazy.iter().map(|b| format!("{b}/content-system/v2/dependencies/store/{rel}")).collect(), None),
         }
     }
 }
@@ -412,10 +458,6 @@ impl Cdn {
         }
         u
     }
-}
-
-async fn secure_link(k: &Klient, product_id: &str) -> Result<Vec<Cdn>> {
-    secure_link_z(k, product_id, "").await
 }
 
 /// `root` – inny magazyn niż pliki gry, np. `/patches/store` dla łatek.
@@ -437,7 +479,7 @@ async fn secure_link_z(k: &Klient, product_id: &str, root: &str) -> Result<Vec<C
             (prio, Cdn { url_format: u["url_format"].as_str().unwrap_or_default().into(), parametry })
         })
         .collect();
-    cdn.sort_by(|a, b| b.0.cmp(&a.0));
+    cdn.sort_by_key(|a| std::cmp::Reverse(a.0));
     Ok(cdn.into_iter().map(|x| x.1).collect())
 }
 
@@ -462,24 +504,42 @@ async fn pobierz_plik_v2(k: &Klient, zrodlo: &Zrodlo, poz: &Pozycja, cel: &Path,
     Ok(razem)
 }
 
+/// Czy serwer odmówił dostępu (wygasły podpis adresu).
+fn odmowa(e: &anyhow::Error) -> bool {
+    let t = format!("{e:#}");
+    t.contains("HTTP 401") || t.contains("HTTP 403")
+}
+
 /// Pobiera jeden fragment (zlib) z magazynu, sprawdza MD5 przed i po rozpakowaniu.
 async fn pobierz_fragment(k: &Klient, zrodlo: &Zrodlo, fr: &Fragment, postep: &Postep) -> Result<Vec<u8>> {
-    let rel = format!("{}/{}/{}", &fr.compressed_md5[0..2], &fr.compressed_md5[2..4], fr.compressed_md5);
+    let rel = sciezka_hash(&fr.compressed_md5)?;
     let mut dane = None;
     let mut blad = anyhow!("brak CDN");
-    for adres in zrodlo.adresy(&rel) {
-        for _ in 0..3 {
+    // wszystkie serwery, a gdy żaden nie odda fragmentu – kolejne próby po 1, 2, 4 i 8 s (chwilowy brak sieci)
+    'proby: for proba in 0..5u32 {
+        if postep.anulowane() {
+            bail!("pobieranie anulowane");
+        }
+        let (adresy, z_kiedy) = zrodlo.adresy(&rel).await;
+        let mut wygasl = false;
+        for adres in adresy {
             match pobierz_bajty(k, &adres).await {
                 Ok(b) if hex_md5(&b) == fr.compressed_md5 => {
                     dane = Some(b);
-                    break;
+                    break 'proby;
                 }
                 Ok(_) => blad = anyhow!("niezgodne MD5 skompresowanego fragmentu {}", fr.compressed_md5),
-                Err(e) => blad = e,
+                Err(e) => {
+                    wygasl |= odmowa(&e);
+                    blad = e;
+                }
             }
         }
-        if dane.is_some() {
-            break;
+        if let (true, Zrodlo::Gra(m), Some(kiedy)) = (wygasl, zrodlo, z_kiedy) {
+            let _ = m.odnow(k, kiedy).await;
+        }
+        if proba < 4 {
+            tokio::time::sleep(std::time::Duration::from_secs(1 << proba)).await;
         }
     }
     let b = dane.ok_or(blad)?;
@@ -562,7 +622,7 @@ async fn przygotuj_latki(
             continue;
         }
         let m = d["manifest"].as_str().context("depot łatki bez manifestu")?;
-        let url = format!("{baza}/content-system/v2/patches/meta/{}/{}/{m}", &m[0..2], &m[2..4]);
+        let url = format!("{baza}/content-system/v2/patches/meta/{}", sciezka_hash(m)?);
         let v = pobierz_zlib_json(k, &[url]).await.with_context(|| format!("manifest depotu łatki {m}"))?;
         let items: Vec<PozycjaLatki> = serde_json::from_value(v["depot"]["items"].clone()).unwrap_or_default();
         pozycje.extend(items.into_iter().filter(|p| p.typ == "DepotDiff").map(|p| (pid.to_string(), p)));
@@ -576,8 +636,10 @@ async fn przygotuj_latki(
     tokio::task::block_in_place(|| {
         for (pid, p) in pozycje {
             let Some(&i) = wg_celu.get(&klucz(&p.path_target)) else { continue };
-            let Ok(rel) = sciezka_wzgledna(&p.path_source) else { continue };
-            let zrodlo = katalog.join(rel);
+            if sciezka_wzgledna(&p.path_source).is_err() {
+                continue;
+            }
+            let Some(zrodlo) = crate::uruchamianie::rozwiaz_sciezke(katalog, &p.path_source) else { continue };
             // sprawdzamy MD5 zainstalowanego pliku – łatka pasuje tylko do dokładnie tej wersji
             if !zrodlo.is_file() || md5_pliku(&zrodlo).ok().as_deref() != Some(p.md5_source.as_str()) || p.chunks.is_empty() {
                 continue;
@@ -628,24 +690,68 @@ async fn naloz_latke(k: &Klient, zrodlo_latek: &Zrodlo, l: &Latka, poz: &Pozycja
 }
 
 /// Docelowa ścieżka pozycji depotu. Pliki z flagą `support` (`app\…`, `save\…`) GOG Galaxy przenosi
-/// skryptem instalacyjnym do katalogu gry; `save\…` tylko gdy pliku jeszcze nie ma (nie nadpisujemy zapisów).
-/// Zwraca None, gdy pliku nie należy zapisywać.
-fn cel_pozycji(katalog: &Path, p: &Pozycja) -> Result<Option<PathBuf>> {
+/// skryptem instalacyjnym do katalogu gry. Zwraca ścieżkę względną i znacznik „zapis gry” (`save\…`): takiego pliku
+/// nie wolno nadpisać ani usunąć, gdy już istnieje – to postęp gracza.
+fn cel_pozycji(p: &Pozycja) -> Result<(PathBuf, bool)> {
     let rel = sciezka_wzgledna(&p.path)?;
     if !p.flags.iter().any(|f| f == "support") {
-        return Ok(Some(katalog.join(rel)));
+        return Ok((rel, false));
     }
     let mut cz = rel.components();
     let pierwszy = cz.next().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).unwrap_or_default();
     let reszta: PathBuf = cz.collect();
     match pierwszy.as_str() {
-        "app" if !reszta.as_os_str().is_empty() => Ok(Some(katalog.join(reszta))),
-        "save" if !reszta.as_os_str().is_empty() => {
-            let c = katalog.join(reszta);
-            Ok(if c.exists() { None } else { Some(c) })
-        }
-        _ => Ok(Some(katalog.join("__support").join(rel))),
+        "app" if !reszta.as_os_str().is_empty() => Ok((reszta, false)),
+        "save" if !reszta.as_os_str().is_empty() => Ok((reszta, true)),
+        _ => Ok((Path::new("__support").join(rel), false)),
     }
+}
+
+/// Ujednolica wielkość liter katalogów. Windows nie rozróżnia `Data\a` i `data\b`; na Linuksie powstałyby dwa
+/// katalogi, a Wine pokazałby grze tylko jeden z nich. Wygrywa pisownia już zainstalowana, potem pierwsza napotkana.
+#[derive(Default)]
+struct Pisownia(HashMap<String, String>);
+
+impl Pisownia {
+    /// `rel` – ścieżka względna z `/`; nazwa pliku (ostatni człon) zostaje bez zmian.
+    fn popraw(&mut self, rel: &str) -> String {
+        let Some((katalogi, plik)) = rel.rsplit_once('/') else { return rel.to_string() };
+        let (mut klucz, mut wynik) = (String::new(), String::new());
+        for c in katalogi.split('/') {
+            klucz.push_str(&c.to_lowercase());
+            klucz.push('/');
+            wynik.push_str(self.0.entry(klucz.clone()).or_insert_with(|| c.to_string()));
+            wynik.push('/');
+        }
+        wynik + plik
+    }
+}
+
+/// Wyłączność na katalog gry: gra i jej aktualizacja (także z innego procesu) nie mogą działać naraz.
+/// Blokada znika razem ze zwróconym plikiem albo z procesem. `None` – system plików nie obsługuje blokad.
+pub fn zablokuj(katalog: &Path, wylacznie: bool) -> Result<Option<fs::File>> {
+    let Ok(f) = fs::File::options().create(true).truncate(false).write(true).open(katalog.join(PLIK_BLOKADY)) else { return Ok(None) };
+    match if wylacznie { f.try_lock() } else { f.try_lock_shared() } {
+        Ok(()) => Ok(Some(f)),
+        Err(fs::TryLockError::WouldBlock) if wylacznie => bail!("gra jest uruchomiona albo trwa inna operacja na jej plikach – spróbuj po jej zakończeniu"),
+        Err(fs::TryLockError::WouldBlock) => bail!("trwa instalacja, aktualizacja albo sprawdzanie plików tej gry"),
+        Err(fs::TryLockError::Error(_)) => Ok(None),
+    }
+}
+
+const PLIK_BLOKADY: &str = ".opengalaxy.lock";
+
+fn w_gb(b: u64) -> String {
+    format!("{:.1} GB", b as f64 / (1u64 << 30) as f64)
+}
+
+/// Sprawdza wolne miejsce przed zapisem, żeby nie zapełnić dysku i nie zostawić gry w połowie.
+fn sprawdz_miejsce(katalog: &Path, potrzeba: u64) -> Result<()> {
+    if let Some((_, wolne)) = sciezki::dysk(katalog)
+        && potrzeba > wolne {
+            bail!("za mało miejsca w {}: potrzeba {}, wolne {}", katalog.display(), w_gb(potrzeba), w_gb(wolne));
+        }
+    Ok(())
 }
 
 /// Zależności wewnętrzne buildu (np. DOSBox) – instalowane do katalogu gry, jak w GOG Galaxy.
@@ -683,8 +789,8 @@ async fn pozycje_zaleznosci(k: &Klient, nazwy: &[String], baza_cdn: &[String]) -
         let m = d["manifest"].as_str().context("zależność bez manifestu")?;
         let adresy: Vec<String> = baza_cdn
             .iter()
-            .map(|b| format!("{b}/content-system/v2/dependencies/meta/{}/{}/{m}", &m[0..2], &m[2..4]))
-            .collect();
+            .map(|b| Ok(format!("{b}/content-system/v2/dependencies/meta/{}", sciezka_hash(m)?)))
+            .collect::<Result<_>>()?;
         let v = pobierz_zlib_json(k, &adresy).await.with_context(|| format!("manifest zależności {n}"))?;
         let items: Vec<Pozycja> = serde_json::from_value(v["depot"]["items"].clone())?;
         pozycje.extend(items);
@@ -724,6 +830,41 @@ pub struct WpisPliku {
     /// instalator linuksowy: md5 całego pliku.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub md5: Option<String>,
+    /// dowiązanie symboliczne: jego cel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+}
+
+impl WpisPliku {
+    /// Czy plik na dysku jest dokładnie taki, jak go zainstalowano.
+    pub fn nienaruszony(&self, p: &Path) -> bool {
+        if let Some(cel) = &self.link {
+            return fs::read_link(p).is_ok_and(|t| t == Path::new(cel));
+        }
+        match &self.md5 {
+            Some(m) => fs::metadata(p).is_ok_and(|x| x.len() == self.rozmiar) && md5_pliku(p).is_ok_and(|x| &x == m),
+            None => zgodny_z_fragmentami(p, &self.fragmenty),
+        }
+    }
+}
+
+/// Czy dowiązanie `rel` → `cel` zostaje w katalogu gry.
+fn link_w_katalogu(rel: &Path, cel: &str) -> bool {
+    let mut glebokosc = rel.components().count() as i64 - 1;
+    if cel.is_empty() || cel.starts_with('/') {
+        return false;
+    }
+    for c in cel.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => glebokosc -= 1,
+            _ => glebokosc += 1,
+        }
+        if glebokosc < 0 {
+            return false;
+        }
+    }
+    true
 }
 
 pub const PLIK_LISTY: &str = ".opengalaxy-pliki.json";
@@ -733,8 +874,7 @@ pub fn wczytaj_liste(katalog: &Path) -> Vec<WpisPliku> {
 }
 
 fn zapisz_liste(katalog: &Path, l: &[WpisPliku]) -> Result<()> {
-    fs::write(katalog.join(PLIK_LISTY), serde_json::to_vec(l)?)?;
-    Ok(())
+    sciezki::zapisz_atomowo(&katalog.join(PLIK_LISTY), &serde_json::to_vec(l)?)
 }
 
 /// Czy plik na dysku składa się dokładnie z podanych fragmentów (md5 i rozmiary).
@@ -763,6 +903,19 @@ pub enum Tryb {
     Aktualizacja,
     /// Sprawdza wszystkie pliki (md5) i pobiera ponownie uszkodzone lub brakujące, w tej samej wersji.
     Naprawa,
+}
+
+/// Ile plików pobieramy naraz.
+const NARAZ: usize = 8;
+
+/// Usuwa plik z listy instalacji (nigdy poza katalogiem gry).
+fn usun_z_listy(katalog: &Path, w: &WpisPliku) -> Result<bool> {
+    let p = katalog.join(sciezka_wzgledna(&w.sciezka)?);
+    if p.is_file() || p.is_symlink() {
+        fs::remove_file(&p).with_context(|| format!("usuwanie {}", p.display()))?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// Dane klienta gry (`clientId`, `clientSecret`) z manifestu repozytorium builda – potrzebne do tokenu gry
@@ -819,9 +972,7 @@ pub async fn lista_buildow(k: &Klient, product_id: &str, s: System) -> Result<Ve
 pub async fn jezyki(k: &Klient, product_id: &str, s: System) -> Result<Vec<String>> {
     if s == System::Linux {
         let d = dostepnosc(k, product_id).await?;
-        let mut v: Vec<String> = d.instalatory.iter().filter(|i| i.system == "linux").map(|i| i.jezyk.clone()).collect();
-        v.dedup();
-        return Ok(v);
+        return Ok(d.jezyki_instalatorow("linux"));
     }
     let b = najnowszy_build(k, product_id, s).await?;
     let repo = pobierz_zlib_json(k, &b.manifest_urls).await?;
@@ -969,7 +1120,7 @@ async fn wykonaj_v2(
     let mut pozycje: Vec<Pozycja> = Vec::new();
     for d in &depoty {
         let m = d["manifest"].as_str().context("depot bez manifestu")?;
-        let urls: Vec<String> = baza_cdn.iter().map(|bz| meta_url(bz, m)).collect();
+        let urls: Vec<String> = baza_cdn.iter().map(|bz| meta_url(bz, m)).collect::<Result<_>>()?;
         let v = pobierz_zlib_json(k, &urls).await.with_context(|| format!("manifest depotu {m}"))?;
         let items: Vec<Pozycja> = serde_json::from_value(v["depot"]["items"].clone()).context("pozycje depotu")?;
         pozycje.extend(items);
@@ -995,19 +1146,40 @@ async fn wykonaj_v2(
         .collect();
     let (zal, pominiete) = pozycje_zaleznosci(k, &nazwy_zal, &baza_cdn).await?;
     let zal: Vec<Pozycja> = zal.into_iter().filter(|p| p.typ == "DepotFile").collect();
-    let z_gry = Zrodlo::Gra(Arc::new(secure_link(k, &baza_id).await.context("secure_link")?));
+    let z_gry = Zrodlo::Gra(Magazyn::nowy(k, &baza_id, "").await.context("secure_link")?);
     let z_zal = Zrodlo::Zaleznosci(baza_cdn.clone());
-    // cel każdego pliku i decyzja, czy go zapisać
+    // cel każdego pliku; jedna pisownia katalogów, a ten sam cel z dwóch pozycji zapisuje tylko ostatnia
+    let mut pisownia = Pisownia::default();
+    let mut stare_sciezki: Vec<&String> = stara.keys().collect();
+    stare_sciezki.sort();
+    for s in stare_sciezki {
+        pisownia.popraw(s);
+    }
+    let mut cele: Vec<(&Pozycja, bool, String, bool)> = Vec::new();
+    let mut wg_celu: HashMap<String, usize> = HashMap::new();
+    for (p, zr) in pliki.iter().map(|p| (p, true)).chain(zal.iter().map(|p| (p, false))) {
+        let (rel, zapis) = cel_pozycji(p)?;
+        let rel = pisownia.popraw(&rel.to_string_lossy());
+        match wg_celu.get(&rel.to_lowercase()) {
+            Some(&i) => cele[i] = (p, zr, rel, zapis),
+            None => {
+                wg_celu.insert(rel.to_lowercase(), cele.len());
+                cele.push((p, zr, rel, zapis));
+            }
+        }
+    }
+    // decyzja, czy plik zapisać
     let mut lista: Vec<WpisPliku> = Vec::new();
     // (pozycja, czy z magazynu gry, cel) – dane posiadane, żeby future pobierania był Send dla dowolnych czasów życia
     let mut zadania: Vec<(Pozycja, bool, PathBuf)> = Vec::new();
     tokio::task::block_in_place(|| -> Result<()> {
-        for (p, zr) in pliki.iter().map(|p| (p, true)).chain(zal.iter().map(|p| (p, false))) {
-            let Some(cel) = cel_pozycji(&katalog, p)? else { continue };
-            let rel = cel.strip_prefix(&katalog).unwrap_or(&cel).to_string_lossy().replace('\\', "/");
+        for (p, zr, rel, zapis) in cele {
+            let cel = katalog.join(&rel);
             let fr: Vec<(String, u64)> = p.chunks.iter().map(|c| (c.md5.clone(), c.size)).collect();
             let rozmiar = fr.iter().map(|x| x.1).sum();
             let pobierz = match (tryb, stara.get(&rel)) {
+                // zapis gry: raz utworzony należy do gracza
+                _ if zapis => !cel.exists(),
                 (Tryb::Naprawa, _) => !zgodny_z_fragmentami(&cel, &fr),
                 (_, Some(w)) if w.fragmenty == fr && fs::metadata(&cel).map(|m| m.len()).ok() == Some(rozmiar) => false,
                 _ => !(cel.exists() && zgodny_z_fragmentami(&cel, &fr)),
@@ -1015,12 +1187,22 @@ async fn wykonaj_v2(
             if pobierz {
                 zadania.push((p.clone(), zr, cel));
             }
-            lista.push(WpisPliku { sciezka: rel, rozmiar, fragmenty: fr, md5: None });
+            lista.push(WpisPliku { sciezka: rel, rozmiar, fragmenty: fr, md5: None, link: None });
         }
         Ok(())
     })?;
-    let nowe: std::collections::HashSet<&str> = lista.iter().map(|w| w.sciezka.as_str()).collect();
-    let do_usuniecia: Vec<&WpisPliku> = stara.values().filter(|w| !nowe.contains(w.sciezka.as_str())).collect();
+    for p in pozycje.iter().filter(|p| p.typ == "DepotLink") {
+        if let Some(t) = &p.target {
+            let rel = pisownia.popraw(&sciezka_wzgledna(&p.path)?.to_string_lossy());
+            let cel = t.replace('\\', "/");
+            if link_w_katalogu(Path::new(&rel), &cel) {
+                lista.push(WpisPliku { sciezka: rel, rozmiar: 0, fragmenty: vec![], md5: None, link: Some(cel) });
+            }
+        }
+    }
+    let nowe: std::collections::HashSet<String> = lista.iter().map(|w| w.sciezka.to_lowercase()).collect();
+    // porównanie bez wielkości liter: na dysku, który jej nie rozróżnia (exFAT), to ten sam plik
+    let do_usuniecia: Vec<&WpisPliku> = stara.values().filter(|w| !nowe.contains(&w.sciezka.to_lowercase())).collect();
     // aktualizacja: łatki binarne zamiast całych plików, jeśli GOG je ma (jak Galaxy)
     let mut latki: HashMap<usize, Latka> = HashMap::new();
     if tryb == Tryb::Aktualizacja && !zadania.is_empty() {
@@ -1051,16 +1233,30 @@ async fn wykonaj_v2(
     };
     gotowy_plan(&plan);
 
+    // nowe pliki powstają obok starych i dopiero potem je zastępują – stąd zapas na równoległe zapisy
+    let najwieksze: u64 = {
+        let mut r: Vec<u64> = zadania.iter().map(|z| z.0.chunks.iter().map(|c| c.size).sum()).collect();
+        r.sort_unstable_by_key(|x| std::cmp::Reverse(*x));
+        r.iter().take(NARAZ).sum()
+    };
+    let przyrost: u64 = zadania
+        .iter()
+        .map(|z| z.0.chunks.iter().map(|c| c.size).sum::<u64>().saturating_sub(fs::metadata(&z.2).map(|m| m.len()).unwrap_or(0)))
+        .sum();
+    let zastepuje = zadania.iter().any(|z| z.2.exists());
+    sprawdz_miejsce(&katalog, przyrost + if zastepuje { najwieksze } else { 0 })?;
     fs::create_dir_all(&katalog)?;
+    let _blokada = zablokuj(&katalog, true)?;
     for p in pozycje.iter().filter(|p| p.typ == "DepotDirectory") {
-        fs::create_dir_all(katalog.join(sciezka_wzgledna(&p.path)?))?;
+        let rel = pisownia.popraw(&format!("{}/x", sciezka_wzgledna(&p.path)?.to_string_lossy()));
+        fs::create_dir_all(katalog.join(rel.trim_end_matches("/x")))?;
     }
     // magazyny łatek (podpisane adresy) dla produktów, z których są łatki
     let mut magazyny_latek: HashMap<String, Zrodlo> = HashMap::new();
     for l in latki.values() {
         if !magazyny_latek.contains_key(&l.produkt)
-            && let Ok(c) = secure_link_z(k, &l.produkt, "/patches/store").await {
-                magazyny_latek.insert(l.produkt.clone(), Zrodlo::Gra(Arc::new(c)));
+            && let Ok(m) = Magazyn::nowy(k, &l.produkt, "/patches/store").await {
+                magazyny_latek.insert(l.produkt.clone(), Zrodlo::Gra(m));
             }
     }
     let (zg, zz, ml) = (&z_gry, &z_zal, &magazyny_latek);
@@ -1070,34 +1266,32 @@ async fn wykonaj_v2(
         let zr: &Zrodlo = if z_gry_flaga { zg } else { zz };
         let latki = latki.clone();
         async move {
-            if let Some((l, mag)) = latki.get(&i).and_then(|l| ml.get(&l.produkt).map(|m| (l, m))) {
-                match naloz_latke(k, mag, l, &p, &cel, &postep).await {
-                    Ok(n) => return Ok(n),
-                    // łatka się nie udała – pobieramy cały plik
-                    Err(_) => {}
+            // gdy łatka się nie uda, pobieramy cały plik
+            if let Some((l, mag)) = latki.get(&i).and_then(|l| ml.get(&l.produkt).map(|m| (l, m)))
+                && let Ok(n) = naloz_latke(k, mag, l, &p, &cel, &postep).await {
+                    return Ok(n);
                 }
-            }
             pobierz_plik_v2(k, zr, &p, &cel, &postep).await.with_context(|| format!("plik {}", p.path))
         }
     }))
-    .buffer_unordered(8)
+    .buffer_unordered(NARAZ)
     .try_fold(0u64, |a, b| async move { Ok(a + b) })
     .await?;
     for w in &do_usuniecia {
-        let p = katalog.join(&w.sciezka);
-        if p.is_file() {
-            fs::remove_file(&p)?;
+        usun_z_listy(&katalog, w)?;
+    }
+    for w in &lista {
+        if let Some(t) = &w.link {
+            let l = katalog.join(&w.sciezka);
+            let _ = fs::remove_file(&l);
+            if let Some(d) = l.parent() {
+                fs::create_dir_all(d)?;
+            }
+            std::os::unix::fs::symlink(t, &l)?;
         }
     }
     zapisz_liste(&katalog, &lista)?;
     let bajty: u64 = plan.rozmiar;
-    for p in pozycje.iter().filter(|p| p.typ == "DepotLink") {
-        if let Some(t) = &p.target {
-            let l = katalog.join(sciezka_wzgledna(&p.path)?);
-            let _ = fs::remove_file(&l);
-            std::os::unix::fs::symlink(t.replace('\\', "/"), &l)?;
-        }
-    }
     let z = ZnacznikInstalacji {
         product_id: product_id.into(),
         tytul: plan.tytul,
@@ -1109,27 +1303,78 @@ async fn wykonaj_v2(
         pliki: lista.len() as u64,
         bajty,
     };
-    fs::write(katalog.join(PLIK_ZNACZNIKA), serde_json::to_vec_pretty(&z)?)?;
+    sciezki::zapisz_atomowo(&katalog.join(PLIK_ZNACZNIKA), &serde_json::to_vec_pretty(&z)?)?;
     crate::uruchamianie::zarejestruj(&z.product_id, &z.system, &katalog)?;
     Ok(z)
 }
 
 // ---------------------------------------------------------------- instalator MojoSetup (linux)
 
-async fn pobierz_do_pliku(k: &Klient, url: &str, cel: &Path, postep: &Postep) -> Result<()> {
-    let t = k.tokeny().await?;
-    let mut r = k.http().get(url).bearer_auth(&t.access_token).send().await?;
-    let s = r.status();
-    if !s.is_success() {
-        bail!("GET {url}: HTTP {s}");
-    }
+/// Czy adres należy do GOG – tylko tam wysyłamy token konta (CDN-y mają podpis w samym adresie).
+fn adres_gog(url: &str) -> bool {
+    url::Url::parse(url).ok().is_some_and(|u| u.scheme() == "https" && u.host_str().is_some_and(|h| h == "gog.com" || h.ends_with(".gog.com")))
+}
+
+/// Pobiera plik; po zerwaniu połączenia wznawia od miejsca przerwania (nagłówek `Range`).
+/// `wznow` – kontynuuje plik z poprzedniego uruchomienia (tylko gdy znamy sumę całości).
+async fn pobierz_do_pliku(k: &Klient, url: &str, cel: &Path, wznow: bool, postep: &Postep) -> Result<()> {
+    use reqwest::StatusCode;
+    use std::io::Seek;
     if let Some(d) = cel.parent() {
         fs::create_dir_all(d)?;
     }
-    let mut f = fs::File::create(cel)?;
-    while let Some(ch) = r.chunk().await? {
-        f.write_all(&ch)?;
-        postep.przyjmij(ch.len() as u64).await?;
+    let mut f = fs::File::options().create(true).write(true).truncate(!wznow).open(cel)?;
+    let mut mamy = f.seek(std::io::SeekFrom::End(0))?;
+    postep.przyjmij_bez_limitu(mamy).await?;
+    let mut nieudane = 0u32;
+    loop {
+        let mut z = k.http().get(url);
+        if adres_gog(url) {
+            z = z.bearer_auth(k.tokeny().await?.access_token);
+        }
+        if mamy > 0 {
+            z = z.header("Range", format!("bytes={mamy}-"));
+        }
+        let poczatek = mamy;
+        let blad = match z.send().await {
+            Err(e) => anyhow!(e),
+            Ok(r) if r.status() == StatusCode::RANGE_NOT_SATISFIABLE && mamy > 0 => break, // mamy już całość
+            Ok(r) if r.status().is_server_error() => anyhow!("GET {url}: HTTP {}", r.status()),
+            Ok(r) if !r.status().is_success() => bail!("GET {url}: HTTP {}", r.status()),
+            Ok(mut r) => {
+                if mamy > 0 && r.status() != StatusCode::PARTIAL_CONTENT {
+                    // serwer nie wznawia – od początku
+                    f.set_len(0)?;
+                    f.seek(std::io::SeekFrom::Start(0))?;
+                    postep.cofnij(mamy);
+                    mamy = 0;
+                }
+                let calosc = r.content_length().map(|n| n + mamy);
+                loop {
+                    match r.chunk().await {
+                        Ok(Some(ch)) => {
+                            f.write_all(&ch)?;
+                            mamy += ch.len() as u64;
+                            postep.przyjmij(ch.len() as u64).await?;
+                        }
+                        Ok(None) => break,
+                        Err(_) => break,
+                    }
+                }
+                if calosc.is_none_or(|c| mamy >= c) {
+                    break;
+                }
+                anyhow!("połączenie przerwane po {mamy} bajtach")
+            }
+        };
+        nieudane = if mamy > poczatek { 0 } else { nieudane + 1 };
+        if nieudane > 5 {
+            return Err(blad.context("pobieranie pliku"));
+        }
+        for _ in 0..(1u32 << nieudane) {
+            postep.przyjmij_bez_limitu(0).await?; // anulowanie i pauza działają także w oczekiwaniu
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
     }
     f.sync_all()?;
     Ok(())
@@ -1223,12 +1468,24 @@ pub(crate) async fn pobierz_z_downlinku(k: &Klient, downlink: &str, katalog: &Pa
         None => None,
     };
     // plik już jest i suma się zgadza – nie pobieramy ponownie
-    let gotowy = cel.is_file() && oczekiwane.as_ref().is_some_and(|m| md5_pliku(&cel).ok().as_ref() == Some(m));
+    let gotowy = cel.is_file()
+        && tokio::task::block_in_place(|| oczekiwane.as_ref().is_some_and(|m| md5_pliku(&cel).ok().as_ref() == Some(m)));
     if !gotowy {
         let tymczasowy = katalog.join(format!("{nazwa}.part"));
-        pobierz_do_pliku(k, url, &tymczasowy, postep).await?;
+        let przed = postep.bajty();
+        // część z przerwanego pobierania można dokończyć tylko wtedy, gdy suma MD5 potwierdzi całość
+        if let Err(e) = pobierz_do_pliku(k, url, &tymczasowy, oczekiwane.is_some(), postep).await {
+            if !odmowa(&e) {
+                return Err(e);
+            }
+            // podpis adresu wygasł (długa pauza) – nowy adres i dalszy ciąg
+            postep.cofnij(postep.bajty().saturating_sub(przed));
+            let dl: Value = k.get_json(downlink).await.context("downlink")?;
+            let url = dl["downlink"].as_str().context("downlink bez adresu")?;
+            pobierz_do_pliku(k, url, &tymczasowy, true, postep).await?;
+        }
         if let Some(m) = &oczekiwane {
-            let mm = md5_pliku(&tymczasowy)?;
+            let mm = tokio::task::block_in_place(|| md5_pliku(&tymczasowy))?;
             if &mm != m {
                 let _ = fs::remove_file(&tymczasowy);
                 bail!("MD5 pliku {nazwa} niezgodne ({mm} ≠ {m})");
@@ -1236,7 +1493,7 @@ pub(crate) async fn pobierz_z_downlinku(k: &Klient, downlink: &str, katalog: &Pa
         }
         fs::rename(&tymczasowy, &cel)?;
     } else {
-        postep.przyjmij(fs::metadata(&cel)?.len()).await?;
+        postep.przyjmij_bez_limitu(fs::metadata(&cel)?.len()).await?;
     }
     #[cfg(unix)]
     if nazwa.ends_with(".sh") {
@@ -1264,6 +1521,11 @@ pub(crate) fn md5_pliku(p: &Path) -> Result<String> {
         c.consume(&buf[..n]);
     }
     Ok(format!("{:x}", c.compute()))
+}
+
+/// Zachowany instalator wersji linuksowej (naprawa nie musi go pobierać): `~/.cache/opengalaxy/instalatory/{id}`.
+fn pamiec_instalatora(product_id: &str) -> Result<PathBuf> {
+    Ok(sciezki::pamiec_podreczna()?.join("instalatory").join(sciezka_wzgledna(product_id)?))
 }
 
 /// Instalacja wersji linuksowej z instalatora MojoSetup (bez uruchamiania skryptu).
@@ -1316,7 +1578,7 @@ async fn instaluj_linux_w(
         Some(tokio::task::block_in_place(|| {
             stara
                 .iter()
-                .filter(|w| w.md5.as_deref().is_none_or(|m| md5_pliku(&katalog.join(&w.sciezka)).ok().as_deref() != Some(m)))
+                .filter(|w| !w.nienaruszony(&katalog.join(&w.sciezka)))
                 .map(|w| w.sciezka.clone())
                 .collect()
         }))
@@ -1336,49 +1598,56 @@ async fn instaluj_linux_w(
         do_usuniecia: 0,
         z_latek: 0,
     });
-    let pamiec = sciezki::pamiec_podreczna()?.join("instalatory");
+    let pominac = do_naprawy.as_ref().is_some_and(|s| s.is_empty());
+    let pamiec = pamiec_instalatora(product_id)?;
+    if !pominac {
+        sprawdz_miejsce(&pamiec, inst.rozmiar)?;
+    }
+    fs::create_dir_all(&katalog)?;
+    let _blokada = zablokuj(&katalog, true)?;
     let mut sciezki_inst = Vec::new();
-    for (downlink, _) in &inst.pliki {
-        let dl: Value = k.get_json(downlink).await.context("downlink")?;
-        let url = dl["downlink"].as_str().context("downlink bez adresu")?;
-        let nazwa = url::Url::parse(url)?
-            .path_segments()
-            .and_then(|mut s| s.next_back().map(String::from))
-            .unwrap_or_else(|| format!("{product_id}.sh"));
-        let cel = pamiec.join(&nazwa);
-        if do_naprawy.as_ref().is_some_and(|s| s.is_empty()) {
-            // wszystko w porządku – nie pobieramy
-            sciezki_inst.push(cel);
-            continue;
+    if !pominac {
+        for (downlink, _) in &inst.pliki {
+            // instalator z poprzedniego razu z poprawną sumą nie jest pobierany ponownie, przerwany – wznawiany
+            sciezki_inst.push(pobierz_z_downlinku(k, downlink, &pamiec, &format!("{product_id}.sh"), &postep).await?.sciezka);
         }
-        if !cel.is_file() || tryb != Tryb::Naprawa {
-            pobierz_do_pliku(k, url, &cel, &postep).await?;
+        if sciezki_inst.is_empty() {
+            bail!("GOG nie podał plików instalatora");
         }
-        if let Some(chk) = dl["checksum"].as_str().filter(|s| !s.is_empty()) {
-            let xml = String::from_utf8_lossy(&pobierz_bajty(k, chk).await.unwrap_or_default()).to_string();
-            if let Some(m) = xml.split("md5=\"").nth(1).and_then(|s| s.split('"').next()) {
-                let mm = md5_pliku(&cel)?;
-                if mm != m {
-                    bail!("MD5 instalatora {nazwa} niezgodne ({mm} ≠ {m})");
-                }
+        // instalatory poprzednich wersji tylko zajmują miejsce
+        for e in fs::read_dir(&pamiec).into_iter().flatten().flatten() {
+            if !sciezki_inst.contains(&e.path()) {
+                let _ = fs::remove_file(e.path());
             }
         }
-        sciezki_inst.push(cel);
     }
     // MojoSetup: archiwum ZIP doklejone do skryptu; dane gry w data/noarch/
-    let pominac = do_naprawy.as_ref().is_some_and(|s| s.is_empty());
     let (pliki, bajty, lista) = tokio::task::spawn_blocking({
         let katalog = katalog.clone();
         let do_naprawy = do_naprawy.clone();
         let stara = stara.clone();
+        let postep = postep.clone();
         move || -> Result<(u64, u64, Vec<WpisPliku>)> {
             if pominac {
                 return Ok((stara.len() as u64, stara.iter().map(|w| w.rozmiar).sum(), stara));
             }
             let f = fs::File::open(&sciezki_inst[0])?;
             let mut z = zip::ZipArchive::new(f).context("instalator nie zawiera archiwum ZIP")?;
+            // rozpakowana gra bywa kilka razy większa niż instalator
+            let mut potrzeba = 0u64;
+            for i in 0..z.len() {
+                let e = z.by_index_raw(i)?;
+                if let Ok(nazwa) = e.name() && let Some(rel) = nazwa.strip_prefix("data/noarch/") {
+                    let jest = fs::metadata(katalog.join(rel)).map(|m| m.len()).unwrap_or(0);
+                    potrzeba += e.size().saturating_sub(jest);
+                }
+            }
+            if do_naprawy.is_none() {
+                sprawdz_miejsce(&katalog, potrzeba)?;
+            }
             let (mut n, mut b) = (0u64, 0u64);
             let mut lista = Vec::new();
+            let mut bufor = vec![0u8; 1 << 20];
             for i in 0..z.len() {
                 let mut e = z.by_index(i)?;
                 let Some(nazwa) = e.enclosed_name() else { continue };
@@ -1404,29 +1673,59 @@ async fn instaluj_linux_w(
                 if let Some(r) = cel.parent() {
                     fs::create_dir_all(r)?;
                 }
+                if postep.anulowane() {
+                    bail!("pobieranie anulowane");
+                }
                 if e.is_symlink() {
                     let mut t = String::new();
-                    e.read_to_string(&mut t)?;
-                    let _ = fs::remove_file(&cel);
-                    std::os::unix::fs::symlink(t, &cel)?;
+                    e.by_ref().take(4096).read_to_string(&mut t)?;
+                    if link_w_katalogu(rel, &t) {
+                        let _ = fs::remove_file(&cel);
+                        std::os::unix::fs::symlink(&t, &cel)?;
+                        lista.push(WpisPliku { sciezka: rel_s, rozmiar: 0, fragmenty: vec![], md5: None, link: Some(t) });
+                    }
                     continue;
                 }
-                let mut dane = Vec::with_capacity(e.size() as usize);
-                e.read_to_end(&mut dane)?;
-                fs::write(&cel, &dane)?;
-                b += dane.len() as u64;
-                if let Some(m) = e.unix_mode() {
-                    use std::os::unix::fs::PermissionsExt;
-                    fs::set_permissions(&cel, fs::Permissions::from_mode(m & 0o7777))?;
-                }
-                lista.push(WpisPliku { sciezka: rel_s, rozmiar: dane.len() as u64, fragmenty: vec![], md5: Some(hex_md5(&dane)) });
+                // strumieniem przez plik obok: archiwa gier miewają po kilka GB, a przerwany zapis nie psuje starego pliku
+                let mut nazwa_tmp = cel.file_name().context("ścieżka bez nazwy pliku")?.to_os_string();
+                nazwa_tmp.push(".og-part");
+                let tmp = cel.with_file_name(nazwa_tmp);
+                let zapis = (|| -> Result<(u64, String)> {
+                    let mut f = fs::File::create(&tmp)?;
+                    let (mut suma, mut ile) = (md5::Context::new(), 0u64);
+                    loop {
+                        let k = e.read(&mut bufor)?;
+                        if k == 0 {
+                            break;
+                        }
+                        suma.consume(&bufor[..k]);
+                        f.write_all(&bufor[..k])?;
+                        ile += k as u64;
+                    }
+                    if let Some(m) = e.unix_mode() {
+                        use std::os::unix::fs::PermissionsExt;
+                        // bez setuid/setgid; właściciel zawsze może czytać i zapisywać (aktualizacje)
+                        f.set_permissions(fs::Permissions::from_mode(m & 0o777 | 0o600))?;
+                    }
+                    fs::rename(&tmp, &cel)?;
+                    Ok((ile, format!("{:x}", suma.compute())))
+                })();
+                let (ile, suma) = match zapis {
+                    Ok(x) => x,
+                    Err(e) => {
+                        let _ = fs::remove_file(&tmp);
+                        return Err(e.context(format!("zapis {}", cel.display())));
+                    }
+                };
+                b += ile;
+                lista.push(WpisPliku { sciezka: rel_s, rozmiar: ile, fragmenty: vec![], md5: Some(suma), link: None });
                 n += 1;
             }
             // pliki starej wersji, których nowa nie ma
             if do_naprawy.is_none() {
                 let nowe: std::collections::HashSet<&str> = lista.iter().map(|w| w.sciezka.as_str()).collect();
                 for w in stara.iter().filter(|w| !nowe.contains(w.sciezka.as_str())) {
-                    let _ = fs::remove_file(katalog.join(&w.sciezka));
+                    let _ = usun_z_listy(&katalog, w);
                 }
             }
             Ok((n, b, lista))
@@ -1445,22 +1744,30 @@ async fn instaluj_linux_w(
         pliki,
         bajty,
     };
-    fs::write(katalog.join(PLIK_ZNACZNIKA), serde_json::to_vec_pretty(&z)?)?;
+    sciezki::zapisz_atomowo(&katalog.join(PLIK_ZNACZNIKA), &serde_json::to_vec_pretty(&z)?)?;
     crate::uruchamianie::zarejestruj(&z.product_id, &z.system, &katalog)?;
     Ok(z)
 }
 
-/// Odinstalowanie: usuwa pliki z listy instalacji, znaczniki i puste katalogi; pliki dopisane przez grę
-/// (zapisy, konfiguracja) zostają, chyba że `wszystko`. Zwraca (usunięte, pozostawione).
+/// Odinstalowanie: usuwa pliki z listy instalacji, znaczniki i puste katalogi; pliki dopisane albo zmienione
+/// przez grę (zapisy, konfiguracja) zostają, chyba że `wszystko`. Zwraca (usunięte, pozostawione).
 pub fn odinstaluj(gra: &crate::uruchamianie::Zainstalowana, wszystko: bool) -> Result<(usize, Vec<PathBuf>)> {
     let k = &gra.katalog;
     if !k.join(PLIK_ZNACZNIKA).is_file() {
         bail!("{} nie wygląda na instalację OpenGalaxy (brak {PLIK_ZNACZNIKA})", k.display());
     }
+    let _blokada = zablokuj(k, true)?;
+    let bez_instalatora = || {
+        if gra.znacznik.system == "linux"
+            && let Ok(p) = pamiec_instalatora(&gra.znacznik.product_id) {
+                let _ = fs::remove_dir_all(p);
+            }
+    };
     let mut usuniete = 0;
     if wszystko {
         fs::remove_dir_all(k)?;
         crate::uruchamianie::wyrejestruj(&gra.katalog)?;
+        bez_instalatora();
         return Ok((1, vec![]));
     }
     let lista = wczytaj_liste(k);
@@ -1468,13 +1775,17 @@ pub fn odinstaluj(gra: &crate::uruchamianie::Zainstalowana, wszystko: bool) -> R
         bail!("brak listy plików ({PLIK_LISTY}) – instalacja sprzed tej wersji OpenGalaxy; użyj --wszystko");
     }
     for w in &lista {
+        // mały plik o innej treści niż zainstalowana to zapis albo ustawienia gracza
         let p = k.join(&w.sciezka);
-        if p.is_file() || p.is_symlink() {
-            fs::remove_file(&p)?;
+        let maly = fs::symlink_metadata(&p).is_ok_and(|m| m.is_file() && m.len() <= 32 << 20);
+        if maly && !w.nienaruszony(&p) {
+            continue;
+        }
+        if usun_z_listy(k, w)? {
             usuniete += 1;
         }
     }
-    for n in [PLIK_LISTY, PLIK_ZNACZNIKA] {
+    for n in [PLIK_LISTY, PLIK_ZNACZNIKA, PLIK_BLOKADY] {
         let _ = fs::remove_file(k.join(n));
     }
     // puste katalogi od najgłębszych
@@ -1497,7 +1808,8 @@ pub fn odinstaluj(gra: &crate::uruchamianie::Zainstalowana, wszystko: bool) -> R
         let mut stos = vec![k.clone()];
         while let Some(d) = stos.pop() {
             for e in fs::read_dir(&d).into_iter().flatten().flatten() {
-                if e.path().is_dir() {
+                // bez wchodzenia w dowiązania (mogą prowadzić poza grę albo w kółko)
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
                     stos.push(e.path());
                 } else {
                     zostalo.push(e.path());
@@ -1505,6 +1817,7 @@ pub fn odinstaluj(gra: &crate::uruchamianie::Zainstalowana, wszystko: bool) -> R
             }
         }
     }
+    bez_instalatora();
     crate::uruchamianie::wyrejestruj(&gra.katalog)?;
     Ok((usuniete, zostalo))
 }
@@ -1566,6 +1879,116 @@ mod testy {
             ]),
         };
         assert_eq!(g.url("aa/bb/x"), "https://g/content-system/v2/store/9/aa/bb/x?wsSecret=S&wsTime=t&prefix=/content-system/v2/store/9/");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pobieranie_wznawiane_po_zerwaniu() {
+        use crate::serwer_testowy as st;
+        let dane: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        let (d2, licznik) = (dane.clone(), Arc::new(AtomicU64::new(0)));
+        let l2 = licznik.clone();
+        let url = st::uruchom(move |_, p, h, _| {
+            assert!(!h.contains("authorization"), "token konta nie może trafić na obcy serwer");
+            let od: usize = h.lines().find_map(|l| l.strip_prefix("range: bytes=")).and_then(|r| r.trim_end_matches('-').parse().ok()).unwrap_or(0);
+            if p == "/odmowa" {
+                return st::odpowiedz("403 Forbidden", "", b"");
+            }
+            let n = l2.fetch_add(1, Ordering::Relaxed);
+            let status = if od > 0 { "206 Partial Content" } else { "200 OK" };
+            let mut o = st::odpowiedz(status, "", &d2[od..]);
+            if n < 2 {
+                o.truncate(o.len().min(100_000)); // zerwanie w połowie
+            }
+            o
+        })
+        .await;
+        let d = std::env::temp_dir().join(format!("og-pobieranie-{}", std::process::id()));
+        let k = st::klient();
+        let postep = Postep::default();
+        pobierz_do_pliku(&k, &format!("{url}/x"), &d.join("x"), false, &postep).await.unwrap();
+        assert!(fs::read(d.join("x")).unwrap() == dane);
+        assert_eq!(postep.bajty(), dane.len() as u64);
+        assert_eq!(licznik.load(Ordering::Relaxed), 3);
+        // dokończenie pliku z poprzedniego uruchomienia
+        fs::write(d.join("y"), &dane[..123_456]).unwrap();
+        pobierz_do_pliku(&k, &format!("{url}/y"), &d.join("y"), true, &Postep::default()).await.unwrap();
+        assert!(fs::read(d.join("y")).unwrap() == dane);
+        // wygasły podpis jest rozpoznawany
+        let e = pobierz_do_pliku(&k, &format!("{url}/odmowa"), &d.join("z"), false, &Postep::default()).await.unwrap_err();
+        assert!(odmowa(&e));
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn pisownia_katalogow() {
+        let mut p = Pisownia::default();
+        assert_eq!(p.popraw("Data/Sub/a.txt"), "Data/Sub/a.txt");
+        assert_eq!(p.popraw("data/SUB/B.txt"), "Data/Sub/B.txt");
+        assert_eq!(p.popraw("DATA/inny/c"), "Data/inny/c");
+        assert_eq!(p.popraw("plik.EXE"), "plik.EXE");
+    }
+
+    #[test]
+    fn pozycje_support() {
+        let poz = |path: &str, flags: &[&str]| Pozycja {
+            typ: "DepotFile".into(),
+            path: path.into(),
+            chunks: vec![],
+            flags: flags.iter().map(|s| s.to_string()).collect(),
+            target: None,
+        };
+        assert_eq!(cel_pozycji(&poz(r"save\GAME.SAV", &["support"])).unwrap(), (PathBuf::from("GAME.SAV"), true));
+        assert_eq!(cel_pozycji(&poz(r"app\x\a.ini", &["support"])).unwrap(), (PathBuf::from("x/a.ini"), false));
+        assert_eq!(cel_pozycji(&poz(r"save\GAME.SAV", &[])).unwrap(), (PathBuf::from("save/GAME.SAV"), false));
+        assert_eq!(cel_pozycji(&poz(r"inne\a", &["support"])).unwrap(), (PathBuf::from("__support/inne/a"), false));
+    }
+
+    #[test]
+    fn dowiazania_w_katalogu() {
+        assert!(link_w_katalogu(Path::new("lib/a.so"), "a.so.1"));
+        assert!(link_w_katalogu(Path::new("lib/a.so"), "../inne/a"));
+        assert!(!link_w_katalogu(Path::new("lib/a.so"), "../../etc/passwd"));
+        assert!(!link_w_katalogu(Path::new("a"), "/etc/passwd"));
+    }
+
+    #[test]
+    fn token_tylko_do_gog() {
+        assert!(adres_gog("https://api.gog.com/x"));
+        assert!(!adres_gog("https://gog-cdn.gcdn.co/x"));
+        assert!(!adres_gog("https://evilgog.com/x"));
+        assert!(!adres_gog("http://api.gog.com/x"));
+    }
+
+    #[test]
+    fn blokada_katalogu() {
+        let d = std::env::temp_dir().join(format!("og-blokada-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let gra = zablokuj(&d, false).unwrap();
+        assert!(gra.is_some() && zablokuj(&d, false).is_ok()); // dwie działające gry – w porządku
+        assert!(zablokuj(&d, true).is_err()); // aktualizacja przy działającej grze – nie
+        drop(gra);
+        assert!(zablokuj(&d, true).is_ok());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn plik_nienaruszony() {
+        let d = std::env::temp_dir().join(format!("og-plik-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let p = d.join("a");
+        fs::write(&p, b"abc").unwrap();
+        let w = WpisPliku { sciezka: "a".into(), rozmiar: 3, fragmenty: vec![(hex_md5(b"ab"), 2), (hex_md5(b"c"), 1)], md5: None, link: None };
+        assert!(w.nienaruszony(&p));
+        fs::write(&p, b"abd").unwrap();
+        assert!(!w.nienaruszony(&p));
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn identyfikatory_w_manifescie() {
+        assert_eq!(sciezka_hash("aabbcc").unwrap(), "aa/bb/aabbcc");
+        assert!(sciezka_hash("a").is_err());
+        assert!(sciezka_hash("../../x").is_err());
     }
 
     #[test]

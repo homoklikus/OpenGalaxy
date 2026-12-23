@@ -76,34 +76,22 @@ pub struct StanKopiiUi {
     sprawdzone: bool,
 }
 
+impl StanKopiiUi {
+    /// Czyści dane konta (wylogowanie) i zatrzymuje pobieranie; numer pokolenia unieważnia zadania w toku.
+    pub fn wyczysc(&mut self) {
+        if let Some(p) = &self.postep {
+            p.anuluj();
+        }
+        *self = Self { pokolenie: self.pokolenie + 1, pracownik: self.pracownik, ..Default::default() };
+    }
+}
+
 fn rozmiar(b: u64) -> String {
     if b >= 1 << 30 {
         format!("{:.1} GB", b as f64 / (1u64 << 30) as f64)
     } else {
         format!("{:.0} MB", b as f64 / (1u64 << 20) as f64)
     }
-}
-
-/// Rozmiar i wolne miejsce dysku z katalogiem (najbliższy istniejący katalog nadrzędny), z `df`.
-fn dysk(p: &std::path::Path) -> Option<(u64, u64)> {
-    let mut k = p.to_path_buf();
-    while !k.exists() {
-        k = k.parent()?.to_path_buf();
-    }
-    let out = std::process::Command::new("df").args(["-B1", "--output=size,avail"]).arg(&k).output().ok()?;
-    let linia = String::from_utf8_lossy(&out.stdout).lines().nth(1)?.to_string();
-    let mut w = linia.split_whitespace().filter_map(|x| x.parse::<u64>().ok());
-    Some((w.next()?, w.next()?))
-}
-
-/// Wolne miejsce w katalogu (najbliższy istniejący katalog nadrzędny), z `df`.
-fn wolne_miejsce(p: &std::path::Path) -> Option<u64> {
-    let mut k = p.to_path_buf();
-    while !k.exists() {
-        k = k.parent()?.to_path_buf();
-    }
-    let out = std::process::Command::new("df").args(["-B1", "--output=avail"]).arg(&k).output().ok()?;
-    String::from_utf8_lossy(&out.stdout).lines().nth(1)?.trim().parse().ok()
 }
 
 fn nazwa_systemu(s: &str) -> &str {
@@ -127,7 +115,7 @@ fn kod_stanu(s: StanKopii) -> i32 {
 
 fn ocen_wiersz(w: &mut Wiersz, ust: &UstawieniaKopii) {
     let Some(plan) = &w.plan else { return };
-    let kat = kp::katalog_gry(ust, &plan.tytul);
+    let kat = kp::katalog_gry(ust, &plan.id, &plan.tytul);
     let (s, ile) = kp::ocen(&kat, w.opis.as_ref(), plan);
     w.stan = kod_stanu(s);
     w.do_pobrania = ile;
@@ -276,7 +264,7 @@ fn pokaz(okno: &Okno, stan: &Wspolny) {
     okno.set_kopia_wszystkie(stan.lock().unwrap().kopia.wiersze.len() as i32);
     okno.set_kopia_do_pobrania(if sprawdzone || do_pobrania > 0 { rozmiar(do_pobrania) } else { "—".into() }.into());
     okno.set_kopia_rozmiar(rozmiar(razem).into());
-    if let Some((caly, wolne)) = UstawieniaKopii::z_ustawien().ok().and_then(|u| dysk(&u.katalog)) {
+    if let Some((caly, wolne)) = UstawieniaKopii::z_ustawien().ok().and_then(|u| sciezki::dysk(&u.katalog)) {
         let zajete = caly.saturating_sub(wolne);
         okno.set_kopia_dysk_wolne(tf("{} free", &[&rozmiar(wolne)]).into());
         okno.set_kopia_dysk_zajete(if caly > 0 { zajete as f32 / caly as f32 } else { 0.0 });
@@ -318,7 +306,29 @@ fn sprawdz(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan: &Wspo
     pokaz(okno, stan);
     let (o, st) = (okno.as_weak(), stan.clone());
     rt.spawn(async move {
-        let posiadane = Arc::new(og_core::sklep::posiadane(&k).await.unwrap_or_default());
+        // bez listy posiadanych produktów kopia po cichu pominęłaby DLC
+        let posiadane = match og_core::sklep::posiadane(&k).await {
+            Ok(p) => Arc::new(p),
+            Err(e) => {
+                {
+                    let mut s = st.lock().unwrap();
+                    if s.kopia.pokolenie != pokolenie {
+                        return;
+                    }
+                    s.kopia.sprawdzanie = false;
+                    for w in &mut s.kopia.wiersze {
+                        w.stan = BLAD;
+                        w.blad = Some(format!("{e:#}"));
+                    }
+                }
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ok) = o.upgrade() {
+                        pokaz(&ok, &st);
+                    }
+                });
+                return;
+            }
+        };
         let mut strumien = futures::stream::iter(ids.into_iter().map(|id| {
             let (k, ust, pos) = (k.clone(), ust.clone(), posiadane.clone());
             async move {
@@ -359,6 +369,9 @@ fn sprawdz(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan: &Wspo
         }
         {
             let mut s = st.lock().unwrap();
+            if s.kopia.pokolenie != pokolenie {
+                return;
+            }
             s.kopia.sprawdzanie = false;
             s.kopia.sprawdzone = true;
         }
@@ -391,17 +404,45 @@ fn do_kolejki(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan: &W
     }
     let (o, st) = (okno.as_weak(), stan.clone());
     rt.spawn(async move {
-        let posiadane = og_core::sklep::posiadane(&k).await.unwrap_or_default();
+        let posiadane = match og_core::sklep::posiadane(&k).await {
+            Ok(p) => p,
+            Err(e) => {
+                {
+                    let mut s = st.lock().unwrap();
+                    s.kopia.kolejka.clear();
+                    s.kopia.pracownik = false;
+                }
+                powiadom(&o, format!("{e:#}"));
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ok) = o.upgrade() {
+                        pokaz(&ok, &st);
+                    }
+                });
+                return;
+            }
+        };
+        let mut pobrane = 0;
         loop {
-            let Ok(ust) = UstawieniaKopii::z_ustawien() else { break };
-            let Some(id) = st.lock().unwrap().kopia.kolejka.pop_front() else { break };
+            let ust = UstawieniaKopii::z_ustawien();
+            let (ust, id) = {
+                let mut s = st.lock().unwrap();
+                match (ust, s.kopia.kolejka.pop_front()) {
+                    (Ok(u), Some(id)) => (u, id),
+                    // koniec pracy ustalany pod tą samą blokadą co kolejka: gra dodana chwilę później
+                    // uruchomi nowego pracownika, zamiast zginąć
+                    _ => {
+                        s.kopia.pracownik = false;
+                        break;
+                    }
+                }
+            };
             let tytul = st.lock().unwrap().kopia.wiersze.iter().find(|w| w.id == id).map(|w| w.tytul.clone()).unwrap_or_default();
             let wynik: anyhow::Result<(PlanKopii, OpisKopii)> = async {
                 let plan = kp::plan(&k, &id, &ust, &posiadane).await?;
-                let kat = kp::katalog_gry(&ust, &plan.tytul);
+                let kat = kp::katalog_gry(&ust, &plan.id, &plan.tytul);
                 let opis = kp::wczytaj_opis(&kat);
                 let (_, ile) = kp::ocen(&kat, opis.as_ref(), &plan);
-                if let Some(wolne) = wolne_miejsce(&kat) {
+                if let Some((_, wolne)) = sciezki::dysk(&kat) {
                     // zapas 1 GB
                     if ile + (1 << 30) > wolne {
                         anyhow::bail!("{}", tf("not enough free space: {} needed, {} free", &[&rozmiar(ile), &rozmiar(wolne)]));
@@ -433,7 +474,7 @@ fn do_kolejki(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan: &W
                 if let Some(w) = s.kopia.wiersze.iter_mut().find(|w| w.id == id) {
                     match &wynik {
                         Ok((plan, opis)) => {
-                            w.katalog = Some(kp::katalog_gry(&ust, &plan.tytul));
+                            w.katalog = Some(kp::katalog_gry(&ust, &plan.id, &plan.tytul));
                             w.opis = Some(opis.clone());
                             w.plan = Some(plan.clone());
                             ocen_wiersz(w, &ust);
@@ -460,17 +501,13 @@ fn do_kolejki(rt: &tokio::runtime::Handle, k: Arc<Klient>, okno: &Okno, stan: &W
                     pokaz(&ok, &st2);
                 }
             });
-            if anulowane {
-                break;
-            }
+            pobrane += wynik.is_ok() as u32;
         }
-        let gotowe = {
-            let mut s = st.lock().unwrap();
-            s.kopia.pracownik = false;
-            s.kopia.kolejka.clear();
-            s.kopia.wiersze.iter().filter(|w| w.stan == AKTUALNA).count()
-        };
-        powiadom(&o, tf("Installer download finished – {} games up to date.", &[&gotowe]));
+        let gotowe = st.lock().unwrap().kopia.wiersze.iter().filter(|w| w.stan == AKTUALNA).count();
+        // po samych błędach i anulowaniach „zakończono” byłoby nieprawdą
+        if pobrane > 0 {
+            powiadom(&o, tf("Installer download finished – {} games up to date.", &[&gotowe]));
+        }
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ok) = o.upgrade() {
                 pokaz(&ok, &st);
@@ -579,7 +616,7 @@ pub fn podlacz(okno: &Okno, rt: &tokio::runtime::Handle, klient: Rc<RefCell<Opti
             };
             if let Some(k) = kat {
                 let _ = std::fs::create_dir_all(&k);
-                let _ = std::process::Command::new("xdg-open").arg(k).spawn();
+                super::otworz(k);
             } else if o.upgrade().is_some() {
                 powiadom(&o, t("This game has no backup yet.").into());
             }
@@ -648,7 +685,7 @@ pub fn podlacz(okno: &Okno, rt: &tokio::runtime::Handle, klient: Rc<RefCell<Opti
     }
     // postęp bieżącej kopii
     let (o, st) = (okno.as_weak(), stan.clone());
-    let ostatnio = Rc::new(RefCell::new((0u64, std::time::Instant::now())));
+    let mut ostatnio = (0u64, std::time::Instant::now());
     let zegar = slint::Timer::default();
     zegar.start(slint::TimerMode::Repeated, Duration::from_millis(700), move || {
         let Some(ok) = o.upgrade() else { return };
@@ -658,10 +695,9 @@ pub fn podlacz(okno: &Okno, rt: &tokio::runtime::Handle, klient: Rc<RefCell<Opti
             let tytul = s.kopia.wiersze.iter().find(|w| &w.id == id).map(|w| w.tytul.clone()).unwrap_or_default();
             (tytul, s.kopia.element.clone(), s.kopia.postep.as_ref().map(|p| p.bajty()).unwrap_or(0), s.kopia.do_pobrania)
         };
-        let mut l = ostatnio.borrow_mut();
-        let dt = l.1.elapsed().as_secs_f64().max(0.1);
-        let predkosc = bajty.saturating_sub(l.0) as f64 / dt;
-        *l = (bajty, std::time::Instant::now());
+        let dt = ostatnio.1.elapsed().as_secs_f64().max(0.1);
+        let predkosc = bajty.saturating_sub(ostatnio.0) as f64 / dt;
+        ostatnio = (bajty, std::time::Instant::now());
         let ulamek = if razem > 0 { (bajty as f32 / razem as f32).min(1.0) } else { 0.0 };
         ok.set_kopia_biezaca(tytul.into());
         let mut opis = tf("{} of {} · {}/s", &[&rozmiar(bajty.min(razem.max(bajty))), &rozmiar(razem), &rozmiar(predkosc as u64)]);

@@ -34,18 +34,11 @@ fn plik_rejestru() -> Result<PathBuf> {
 }
 
 fn wczytaj_rejestr() -> BTreeMap<String, PathBuf> {
-    plik_rejestru()
-        .ok()
-        .and_then(|p| fs::read(p).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    plik_rejestru().map(|p| sciezki::wczytaj_json(&p)).unwrap_or_default()
 }
 
 fn zapisz_rejestr(r: &BTreeMap<String, PathBuf>) -> Result<()> {
-    let p = plik_rejestru()?;
-    fs::create_dir_all(p.parent().unwrap())?;
-    fs::write(p, serde_json::to_vec_pretty(r)?)?;
-    Ok(())
+    sciezki::zapisz_atomowo(&plik_rejestru()?, &serde_json::to_vec_pretty(r)?)
 }
 
 fn ten_sam(a: &Path, b: &Path) -> bool {
@@ -56,6 +49,7 @@ fn ten_sam(a: &Path, b: &Path) -> bool {
 /// Gdy pod tym kluczem jest już inna, nadal istniejąca instalacja (np. druga kopia w innym katalogu),
 /// zostaje pod kluczem `{id}:{system}:{n}` – nie znika z listy zainstalowanych.
 pub fn zarejestruj(id: &str, system: &str, katalog: &Path) -> Result<()> {
+    let _b = sciezki::blokada("rejestr")?;
     let mut r = wczytaj_rejestr();
     let klucz = format!("{id}:{system}");
     // ten sam katalog pod innym kluczem – usuwamy duplikat
@@ -71,6 +65,7 @@ pub fn zarejestruj(id: &str, system: &str, katalog: &Path) -> Result<()> {
 
 /// Usuwa z rejestru instalację z danego katalogu (po odinstalowaniu); inne kopie tej gry zostają.
 pub fn wyrejestruj(katalog: &Path) -> Result<()> {
+    let _b = sciezki::blokada("rejestr")?;
     let mut r = wczytaj_rejestr();
     r.retain(|_, v| !ten_sam(v, katalog));
     zapisz_rejestr(&r)
@@ -122,6 +117,29 @@ pub fn znajdz(gra: &str, system: Option<&str>) -> Result<Zainstalowana> {
         None => bail!(
             "brak zainstalowanej gry pasującej do „{g}”{} (zob. `og zainstalowane`)",
             system.map(|s| format!(" w wersji {s}")).unwrap_or_default()
+        ),
+    }
+}
+
+/// Jak [`znajdz`], ale bez zgadywania – do operacji, których nie da się cofnąć. Błąd wymienia pasujące instalacje.
+pub fn znajdz_jednoznacznie(gra: &str, system: Option<&str>) -> Result<Zainstalowana> {
+    let g = gra.trim();
+    let id = g.strip_prefix("gog_").unwrap_or(g);
+    let w: Vec<_> = zainstalowane().into_iter().filter(|z| system.is_none_or(|s| z.znacznik.system == s)).collect();
+    let tytul = g.to_lowercase();
+    // od najdokładniejszego dopasowania: id, cały tytuł, fragment tytułu
+    let testy: [&dyn Fn(&Zainstalowana) -> bool; 3] = [
+        &|z| z.znacznik.product_id == id,
+        &|z| z.znacznik.tytul.to_lowercase() == tytul,
+        &|z| !tytul.is_empty() && z.znacznik.tytul.to_lowercase().contains(&tytul),
+    ];
+    let traf = testy.iter().map(|t| w.iter().filter(|z| t(z)).collect::<Vec<_>>()).find(|v| !v.is_empty()).unwrap_or_default();
+    match traf[..] {
+        [z] => Ok(z.clone()),
+        [] => bail!("brak zainstalowanej gry pasującej do „{g}” (zob. `og zainstalowane`)"),
+        _ => bail!(
+            "„{g}” pasuje do kilku instalacji – podaj id i --system:\n{}",
+            traf.iter().map(|z| format!("  {} {} – {} ({})", z.znacznik.product_id, z.znacznik.system, z.znacznik.tytul, z.katalog.display())).collect::<Vec<_>>().join("\n")
         ),
     }
 }
@@ -266,17 +284,10 @@ fn plik_ustawien(id: &str) -> Result<PathBuf> {
 
 impl Ustawienia {
     pub fn wczytaj(id: &str) -> Ustawienia {
-        plik_ustawien(id)
-            .ok()
-            .and_then(|p| fs::read(p).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        plik_ustawien(id).map(|p| sciezki::wczytaj_json(&p)).unwrap_or_default()
     }
     pub fn zapisz(&self, id: &str) -> Result<()> {
-        let p = plik_ustawien(id)?;
-        fs::create_dir_all(p.parent().unwrap())?;
-        fs::write(p, serde_json::to_vec_pretty(self)?)?;
-        Ok(())
+        sciezki::zapisz_atomowo(&plik_ustawien(id)?, &serde_json::to_vec_pretty(self)?)
     }
 }
 
@@ -397,6 +408,10 @@ impl PlanUruchomienia {
         wszystko.extend(self.argumenty.iter().cloned());
         let mut c = Command::new(&wszystko[0]);
         c.args(&wszystko[1..]).current_dir(&self.katalog_roboczy);
+        // zmienne AppImage dotyczą OpenGalaxy; gra (albo jej własny AppImage) nie może ich odziedziczyć
+        for k in ["APPIMAGE", "APPDIR", "ARGV0", "OWD"] {
+            c.env_remove(k);
+        }
         for (k, v) in &self.srodowisko {
             c.env(k, v);
         }
@@ -534,6 +549,9 @@ pub fn zaplanuj(
     Ok(dopisz_ustawienia(plan, ust))
 }
 
+/// Runner, program, argumenty i środowisko.
+type Wywolanie<'a> = (&'a Runner, PathBuf, Vec<String>, Vec<(String, String)>);
+
 /// Runner i środowisko prefiksu gry Windows; `cel` – plik .exe (ścieżka uniksowa) albo polecenie Wine (`sc`, `reg`).
 /// `czekaj` – Proton `waitforexitandrun` (gra) zamiast `run` (polecenia pomocnicze).
 fn przez_runner<'a>(
@@ -542,7 +560,7 @@ fn przez_runner<'a>(
     runnery: &'a [Runner],
     cel: &str,
     czekaj: bool,
-) -> Result<(&'a Runner, PathBuf, Vec<String>, Vec<(String, String)>)> {
+) -> Result<Wywolanie<'a>> {
     let id = &gra.znacznik.product_id;
     let r = match &ust.runner {
         Some(n) => runner_po_nazwie(runnery, n)?,
@@ -641,7 +659,13 @@ pub fn przygotuj_sdk(gra: &Zainstalowana, ust: &Ustawienia, runnery: &[Runner], 
 
 fn dopisz_ustawienia(mut plan: PlanUruchomienia, ust: &Ustawienia) -> PlanUruchomienia {
     plan.argumenty.extend(ust.argumenty.iter().cloned());
-    plan.srodowisko.extend(ust.srodowisko.iter().map(|(k, v)| (k.clone(), v.clone())));
+    for (k, v) in &ust.srodowisko {
+        // nadpisania DLL użytkownika dochodzą do naszych, zamiast je kasować
+        match plan.srodowisko.iter_mut().find(|(n, _)| n == k && k == "WINEDLLOVERRIDES") {
+            Some((_, w)) => *w = format!("{w};{v}"),
+            None => plan.srodowisko.push((k.clone(), v.clone())),
+        }
+    }
     plan
 }
 
@@ -666,11 +690,7 @@ pub fn uruchom(plan: &PlanUruchomienia, id: &str) -> Result<Sesja> {
         kod_wyjscia: status.code(),
         zgloszenie: None,
     };
-    let p = crate::gameplay::plik_sesji()?;
-    fs::create_dir_all(p.parent().unwrap())?;
-    use std::io::Write;
-    let mut f = fs::OpenOptions::new().create(true).append(true).open(p)?;
-    writeln!(f, "{}", serde_json::to_string(&s)?)?;
+    crate::gameplay::dopisz_sesje(&s)?;
     Ok(s)
 }
 

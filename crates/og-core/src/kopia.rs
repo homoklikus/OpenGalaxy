@@ -149,8 +149,15 @@ pub enum StanKopii {
 }
 
 /// Katalog kopii gry.
-pub fn katalog_gry(ust: &UstawieniaKopii, tytul: &str) -> PathBuf {
-    ust.katalog.join(nazwa_katalogu(tytul))
+/// Dwie gry o tym samym tytule (oryginał i remaster) nie mogą dzielić katalogu – druga dostaje id w nazwie.
+pub fn katalog_gry(ust: &UstawieniaKopii, id: &str, tytul: &str) -> PathBuf {
+    let k = ust.katalog.join(nazwa_katalogu(tytul));
+    if wczytaj_opis(&k).is_some_and(|o| o.id != id) { ust.katalog.join(format!("{} ({id})", nazwa_katalogu(tytul))) } else { k }
+}
+
+/// Ścieżka pliku z opisu kopii; `None`, gdy (uszkodzony albo podrobiony) opis wskazuje poza katalog gry.
+fn plik_kopii(katalog_gry: &Path, p: &PlikKopii) -> Option<PathBuf> {
+    crate::instalacja::sciezka_wzgledna(&p.sciezka).ok().map(|s| katalog_gry.join(s))
 }
 
 /// Wczytuje opis kopii z katalogu gry.
@@ -160,10 +167,7 @@ pub fn wczytaj_opis(katalog_gry: &Path) -> Option<OpisKopii> {
 
 fn zapisz_opis(katalog_gry: &Path, opis: &OpisKopii) -> Result<()> {
     fs::create_dir_all(katalog_gry)?;
-    let tmp = katalog_gry.join(format!("{PLIK_OPISU}.tmp"));
-    fs::write(&tmp, serde_json::to_vec_pretty(opis)?)?;
-    fs::rename(&tmp, katalog_gry.join(PLIK_OPISU))?;
-    Ok(())
+    crate::sciezki::zapisz_atomowo(&katalog_gry.join(PLIK_OPISU), &serde_json::to_vec_pretty(opis)?)
 }
 
 /// Wszystkie kopie w katalogu kopii: id produktu → (katalog gry, opis).
@@ -246,7 +250,7 @@ pub async fn plan(k: &Klient, id: &str, ust: &UstawieniaKopii, posiadane: &HashS
 
 /// Czy element z opisu jest kompletny na dysku (pliki istnieją i mają zapisany rozmiar).
 fn kompletny(katalog_gry: &Path, e: &ElementKopii) -> bool {
-    !e.pliki.is_empty() && e.pliki.iter().all(|p| fs::metadata(katalog_gry.join(&p.sciezka)).is_ok_and(|m| m.len() == p.rozmiar))
+    !e.pliki.is_empty() && e.pliki.iter().all(|p| plik_kopii(katalog_gry, p).and_then(|s| fs::metadata(s).ok()).is_some_and(|m| m.len() == p.rozmiar))
 }
 
 /// Ocena kopii względem planu; zwraca stan i liczbę bajtów do pobrania.
@@ -258,6 +262,11 @@ pub fn ocen(katalog_gry: &Path, opis: Option<&OpisKopii>, plan: &PlanKopii) -> (
     let (mut ok, mut stare, mut brak, mut do_pobrania) = (0, 0, 0, 0u64);
     for e in &plan.elementy {
         match mapa.get(&e.klucz()) {
+            // zmiana języka kopii: instalator w poprzednim języku nie wystarcza
+            Some(m) if m.jezyk != e.jezyk => {
+                brak += 1;
+                do_pobrania += e.rozmiar;
+            }
             Some(m) if m.wersja == e.wersja && kompletny(katalog_gry, m) => ok += 1,
             Some(m) if m.wersja != e.wersja && kompletny(katalog_gry, m) => {
                 stare += 1;
@@ -295,14 +304,14 @@ pub fn ocen_bez_sieci(katalog_gry: &Path, opis: Option<&OpisKopii>) -> Option<St
 /// pobraniu i sprawdzeniu nowych. Pliki spoza opisu nie są ruszane.
 /// `element` – wywoływane przed każdym pobieranym elementem (nazwa, rozmiar).
 pub async fn wykonaj(k: &Klient, plan: &PlanKopii, ust: &UstawieniaKopii, postep: Postep, mut element: impl FnMut(&ElementPlanu)) -> Result<OpisKopii> {
-    let kat = katalog_gry(ust, &plan.tytul);
+    let kat = katalog_gry(ust, &plan.id, &plan.tytul);
     fs::create_dir_all(&kat)?;
     let stary = wczytaj_opis(&kat).unwrap_or_default();
     let stare: HashMap<_, &ElementKopii> = stary.elementy.iter().map(|e| (e.klucz(), e)).collect();
     let mut nowe: Vec<ElementKopii> = Vec::new();
     let mut zrobione: HashSet<_> = HashSet::new();
     for e in &plan.elementy {
-        if let Some(m) = stare.get(&e.klucz()).filter(|m| m.wersja == e.wersja && kompletny(&kat, m)) {
+        if let Some(m) = stare.get(&e.klucz()).filter(|m| m.wersja == e.wersja && m.jezyk == e.jezyk && kompletny(&kat, m)) {
             nowe.push((*m).clone());
             zrobione.insert(e.klucz());
             continue;
@@ -338,8 +347,8 @@ pub async fn wykonaj(k: &Klient, plan: &PlanKopii, ust: &UstawieniaKopii, postep
     let mut zachowane: Vec<ElementKopii> = stary.elementy.iter().filter(|s| !nowsze.contains(&s.klucz())).cloned().collect();
     let zachowane_pliki: HashSet<String> = zachowane.iter().flat_map(|e| &e.pliki).map(|p| p.sciezka.clone()).collect();
     for p in usun {
-        if !zachowane_pliki.contains(&p.sciezka) {
-            let _ = fs::remove_file(kat.join(&p.sciezka));
+        if !zachowane_pliki.contains(&p.sciezka) && let Some(s) = plik_kopii(&kat, p) {
+            let _ = fs::remove_file(s);
         }
     }
     nowe.append(&mut zachowane);
@@ -362,7 +371,10 @@ pub fn weryfikuj(katalog_gry: &Path, mut postep: impl FnMut(&str)) -> Result<Vec
     let mut w = Vec::new();
     for p in opis.elementy.iter().flat_map(|e| &e.pliki) {
         postep(&p.sciezka);
-        let sciezka = katalog_gry.join(&p.sciezka);
+        let Some(sciezka) = plik_kopii(katalog_gry, p) else {
+            w.push(WynikPliku { sciezka: p.sciezka.clone(), ok: false, powod: "niedozwolona ścieżka w opisie kopii".into() });
+            continue;
+        };
         let (ok, powod) = match fs::metadata(&sciezka) {
             Err(_) => (false, "brak pliku".to_string()),
             Ok(m) if m.len() != p.rozmiar => (false, format!("rozmiar {} zamiast {}", m.len(), p.rozmiar)),
@@ -432,5 +444,10 @@ mod testy {
         assert_eq!(ocen(&d, Some(&opis), &plan("1.0")).0, StanKopii::Brak);
         assert_eq!(ocen_bez_sieci(&d, Some(&opis)), Some(StanKopii::Niepelna));
         let _ = fs::remove_dir_all(&d);
+
+        let mut inny = opis.clone();
+        inny.elementy[0].jezyk = "de".into();
+        assert_eq!(ocen(&d, Some(&inny), &plan("1.0")).0, StanKopii::Brak);
+        assert!(plik_kopii(&d, &PlikKopii { sciezka: "../x".into(), rozmiar: 0, md5: None }).is_none());
     }
 }

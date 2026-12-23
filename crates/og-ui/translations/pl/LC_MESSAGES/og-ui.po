@@ -134,8 +134,8 @@ msgstr "Anuluj"
 msgid "Cancelled"
 msgstr "Anulowane"
 
-msgid "Cancelled – downloaded chunks were removed."
-msgstr "Anulowano – pobrane fragmenty zostały usunięte."
+msgid "Cancelled – installing again continues with the files already downloaded."
+msgstr "Anulowano – ponowna instalacja skorzysta z już pobranych plików."
 
 msgid "Cancelled."
 msgstr "Anulowano."
@@ -839,6 +839,9 @@ msgstr "Pokaż w bibliotece"
 msgid "Show update notifications"
 msgstr "Pokazuj powiadomienia o aktualizacjach"
 
+msgid "Sign in again: {}"
+msgstr "Zaloguj się ponownie: {}"
+
 msgid "Sign in to your GOG account"
 msgstr "Zaloguj się na swoje konto GOG"
 
@@ -850,6 +853,9 @@ msgstr "Wyloguj"
 
 msgid "Sign-in failed: {}"
 msgstr "Logowanie nieudane: {}"
+
+msgid "Signing in…"
+msgstr "Loguję…"
 
 msgid "Simulation"
 msgstr "Symulacje"
@@ -929,6 +935,9 @@ msgstr "Dysk z katalogiem kopii jest niedostępny."
 msgid "The game does not use Galaxy services."
 msgstr "Gra bez usług Galaxy."
 
+msgid "The game files will be deleted. Saves and settings created by the game stay in this folder."
+msgstr "Pliki gry zostaną usunięte. Zapisy i ustawienia utworzone przez grę zostają w tym katalogu."
+
 msgid "The game has no GOG achievements."
 msgstr "Gra nie ma osiągnięć GOG."
 
@@ -974,6 +983,9 @@ msgstr "Wpisz ścieżkę (np. do dysku zewnętrznego) i naciśnij Enter."
 msgid "Uninstall"
 msgstr "Odinstaluj"
 
+msgid "Uninstall {}?"
+msgstr "Odinstalować {}?"
+
 msgid "Uninstall: {}"
 msgstr "Odinstalowanie: {}"
 
@@ -1003,6 +1015,9 @@ msgstr "Aktualizacje ({})"
 
 msgid "Updates are queued in the background"
 msgstr "Aktualizacje trafiają do kolejki w tle"
+
+msgid "Updates available: {}"
+msgstr "Dostępne aktualizacje: {}"
 
 msgid "User"
 msgstr "Użytkownik"
@@ -1138,6 +1153,9 @@ msgstr "wysłane {}, pobrane {}, konflikty {}, bez zmian {}"
 
 msgid "{} / 5 ({} reviews)"
 msgstr "{} / 5 ({} ocen)"
+
+msgid "{} could not be started: {}"
+msgstr "{} – nie udało się uruchomić: {}"
 
 msgid "{} entries · you have no score here yet"
 msgstr "wpisów: {} · nie masz tu jeszcze wyniku"

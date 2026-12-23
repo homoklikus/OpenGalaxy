@@ -1,5 +1,6 @@
 //! Klient HTTP usług GOG z automatycznym odświeżaniem tokenu.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -14,6 +15,7 @@ pub struct Klient {
     tokeny: Mutex<Option<Tokeny>>,
     /// Czy zapisywać odświeżone tokeny na dysk.
     trwaly: bool,
+    zamkniety: AtomicBool,
 }
 
 impl Klient {
@@ -22,32 +24,68 @@ impl Klient {
             .user_agent(stale::USER_AGENT)
             // gamesdb potrafi przekierować przez sso.gog.com/session/relogin – ciasteczka muszą przetrwać łańcuch
             .cookie_store(true)
-            .timeout(Duration::from_secs(30))
+            // limit ciszy, nie całego zapytania: duży instalator może pobierać się godzinami
+            .read_timeout(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(10))
             .build()?)
     }
 
     /// Klient z tokenami z dysku (`~/.config/opengalaxy/konto.json`).
     pub fn z_dysku() -> Result<Self> {
-        Ok(Self { http: Self::nowy_http()?, tokeny: Mutex::new(Tokeny::wczytaj()?), trwaly: true })
+        Ok(Self { http: Self::nowy_http()?, tokeny: Mutex::new(Tokeny::wczytaj()?), trwaly: true, zamkniety: AtomicBool::new(false) })
     }
 
     pub fn z_tokenami(t: Tokeny) -> Result<Self> {
-        Ok(Self { http: Self::nowy_http()?, tokeny: Mutex::new(Some(t)), trwaly: false })
+        Ok(Self { http: Self::nowy_http()?, tokeny: Mutex::new(Some(t)), trwaly: false, zamkniety: AtomicBool::new(false) })
     }
 
     pub fn http(&self) -> &reqwest::Client {
         &self.http
     }
 
+    /// Kończy pracę klienta po wylogowaniu: nie wyda już tokenów i niczego nie zapisze na dysku.
+    pub fn zamknij(&self) {
+        self.zamkniety.store(true, Ordering::Relaxed);
+    }
+
+    pub fn zamkniety(&self) -> bool {
+        self.zamkniety.load(Ordering::Relaxed)
+    }
+
     /// Ważne tokeny – odświeża je, gdy wygasają.
     pub async fn tokeny(&self) -> Result<Tokeny> {
+        self.wazne_tokeny(None).await
+    }
+
+    /// `odrzucony` – access token, na który serwer odpowiedział 401 (odświeżamy, nawet jeśli wygląda na ważny).
+    async fn wazne_tokeny(&self, odrzucony: Option<&str>) -> Result<Tokeny> {
         let mut g = self.tokeny.lock().await;
-        let t = g.clone().context("nie zalogowano – uruchom `og login`")?;
-        if t.wazny() {
+        if self.zamkniety() {
+            bail!("wylogowano");
+        }
+        let mut t = g.clone().context("nie zalogowano – uruchom `og login`")?;
+        let dobry = |t: &Tokeny| t.wazny() && odrzucony != Some(t.access_token.as_str());
+        if dobry(&t) {
             return Ok(t);
         }
+        // GOG wydaje przy odświeżeniu nowy refresh token, a z konta korzysta kilka procesów (interfejs, `og graj`):
+        // odświeża jeden naraz, pozostałe biorą wynik z dysku
+        let mut _blokada = None;
+        if self.trwaly {
+            _blokada = Some(tokio::task::spawn_blocking(|| crate::sciezki::blokada("konto")).await??);
+            t = match Tokeny::wczytaj()? {
+                Some(d) if d.user_id == t.user_id => d,
+                _ => bail!("wylogowano albo zmieniono konto – zaloguj się ponownie"),
+            };
+            if dobry(&t) {
+                *g = Some(t.clone());
+                return Ok(t);
+            }
+        }
         let n = konto::odswiez(&self.http, &t).await.context("odświeżenie tokenu")?;
+        if self.zamkniety() {
+            bail!("wylogowano");
+        }
         if self.trwaly {
             n.zapisz()?;
         }
@@ -55,15 +93,10 @@ impl Klient {
         Ok(n)
     }
 
-    async fn wymus_odswiezenie(&self) -> Result<Tokeny> {
-        let mut g = self.tokeny.lock().await;
-        let t = g.clone().context("nie zalogowano")?;
-        let n = konto::odswiez(&self.http, &t).await?;
-        if self.trwaly {
-            n.zapisz()?;
-        }
-        *g = Some(n.clone());
-        Ok(n)
+    /// Odświeża tokeny niezależnie od ich ważności.
+    pub async fn wymus_odswiezenie(&self) -> Result<Tokeny> {
+        let t = self.tokeny().await?;
+        self.wazne_tokeny(Some(&t.access_token)).await
     }
 
     /// GET z autoryzacją; przy 401 jedno odświeżenie tokenu i ponowienie.
@@ -82,7 +115,7 @@ impl Klient {
             let r = z.send().await.with_context(|| format!("GET {url}"))?;
             let s = r.status();
             if s == reqwest::StatusCode::UNAUTHORIZED && proba == 0 {
-                t = self.wymus_odswiezenie().await?;
+                t = self.wazne_tokeny(Some(&t.access_token)).await?;
                 continue;
             }
             if !s.is_success() {
@@ -101,7 +134,7 @@ impl Klient {
             let r = self.http.post(url).bearer_auth(&t.access_token).json(cialo).send().await.with_context(|| format!("POST {url}"))?;
             let s = r.status();
             if s == reqwest::StatusCode::UNAUTHORIZED && proba == 0 {
-                t = self.wymus_odswiezenie().await?;
+                t = self.wazne_tokeny(Some(&t.access_token)).await?;
                 continue;
             }
             if !s.is_success() {
@@ -125,7 +158,7 @@ impl Klient {
             let r = z.send().await.with_context(|| format!("{metoda} {url}"))?;
             let s = r.status();
             if s == reqwest::StatusCode::UNAUTHORIZED && proba == 0 {
-                t = self.wymus_odswiezenie().await?;
+                t = self.wazne_tokeny(Some(&t.access_token)).await?;
                 continue;
             }
             let tekst = r.text().await.unwrap_or_default();

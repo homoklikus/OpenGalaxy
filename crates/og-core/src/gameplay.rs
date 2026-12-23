@@ -126,24 +126,59 @@ pub fn plik_sesji() -> Result<std::path::PathBuf> {
     Ok(sciezki::dane()?.join("sesje.jsonl"))
 }
 
+/// Dopisuje sesję do dziennika.
+pub fn dopisz_sesje(s: &WpisSesji) -> Result<()> {
+    use std::io::Write;
+    let _b = sciezki::blokada("sesje")?;
+    let p = plik_sesji()?;
+    if let Some(k) = p.parent() {
+        std::fs::create_dir_all(k)?;
+    }
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(p)?;
+    writeln!(f, "{}", serde_json::to_string(s)?)?;
+    Ok(())
+}
+
+/// Ustawia zgłoszenie sesji w dzienniku. Czyta plik od nowa, bo w międzyczasie mogła dopisać się inna gra;
+/// wierszy, których nie rozumie, nie rusza.
+fn oznacz(w: &WpisSesji, stan: &str) -> Result<()> {
+    let _b = sciezki::blokada("sesje")?;
+    let p = plik_sesji()?;
+    let out = oznacz_w_tekscie(&std::fs::read_to_string(&p)?, w, stan)?;
+    sciezki::zapisz_atomowo(&p, out.as_bytes())
+}
+
+fn oznacz_w_tekscie(tekst: &str, w: &WpisSesji, stan: &str) -> Result<String> {
+    let mut out = String::with_capacity(tekst.len() + 32);
+    for l in tekst.lines() {
+        match serde_json::from_str::<WpisSesji>(l) {
+            Ok(mut x) if x.product_id == w.product_id && x.start == w.start && x.zgloszenie.is_none() => {
+                x.zgloszenie = Some(stan.into());
+                out.push_str(&serde_json::to_string(&x)?);
+            }
+            _ => out.push_str(l),
+        }
+        out.push('\n');
+    }
+    Ok(out)
+}
+
 /// Wysyła wszystkie niezgłoszone sesje (np. z gry bez sieci). Zwraca (wysłane, nieudane).
 pub async fn wyslij_zalegle(k: &Klient) -> Result<(usize, usize)> {
-    let p = plik_sesji()?;
-    let Ok(tekst) = std::fs::read_to_string(&p) else { return Ok((0, 0)) };
-    let mut wpisy: Vec<WpisSesji> = tekst.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    // jeden proces naraz – inaczej dwie kończące się gry zgłosiłyby te same sesje podwójnie
+    let _b = tokio::task::spawn_blocking(|| sciezki::blokada("zgloszenia")).await??;
+    let Ok(tekst) = std::fs::read_to_string(plik_sesji()?) else { return Ok((0, 0)) };
     let (mut ok, mut zle) = (0, 0);
-    let mut zmiana = false;
-    for w in wpisy.iter_mut().filter(|w| w.zgloszenie.is_none()) {
+    for w in tekst.lines().filter_map(|l| serde_json::from_str::<WpisSesji>(l).ok()).filter(|w| w.zgloszenie.is_none()) {
         let m = minuty_sesji(w.sekundy);
         if m == 0 {
-            w.zgloszenie = Some("za_krotka".into());
-            zmiana = true;
+            oznacz(&w, "za_krotka")?;
             continue;
         }
         match zglos_sesje(k, &w.product_id, w.koniec, m).await {
             Ok(()) => {
-                w.zgloszenie = Some("wyslana".into());
-                zmiana = true;
+                // od razu na dysk: przerwanie programu nie może spowodować ponownego zgłoszenia
+                oznacz(&w, "wyslana")?;
                 ok += 1;
             }
             Err(e) => {
@@ -152,21 +187,20 @@ pub async fn wyslij_zalegle(k: &Klient) -> Result<(usize, usize)> {
             }
         }
     }
-    if zmiana {
-        let mut out = String::new();
-        for w in &wpisy {
-            out.push_str(&serde_json::to_string(w)?);
-            out.push('\n');
-        }
-        let tmp = p.with_extension("jsonl.tmp");
-        std::fs::write(&tmp, out)?;
-        std::fs::rename(tmp, p)?;
-    }
     Ok((ok, zle))
 }
 
 #[cfg(test)]
 mod testy {
+    #[test]
+    fn oznaczanie_sesji() {
+        let t = "{\"product_id\":\"1\",\"start\":5,\"koniec\":9,\"sekundy\":4}\nnieznany wiersz\n{\"product_id\":\"1\",\"start\":6,\"koniec\":9,\"sekundy\":3}\n";
+        let w: super::WpisSesji = serde_json::from_str(t.lines().next().unwrap()).unwrap();
+        let o = super::oznacz_w_tekscie(t, &w, "wyslana").unwrap();
+        let l: Vec<&str> = o.lines().collect();
+        assert!(l[0].contains("wyslana") && l[1] == "nieznany wiersz" && !l[2].contains("wyslana"));
+    }
+
     #[test]
     fn minuty() {
         assert_eq!(super::minuty_sesji(127), 2); // nagranie Galaxy

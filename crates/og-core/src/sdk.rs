@@ -25,6 +25,8 @@ use crate::{Klient, stale};
 
 pub const PORT: u16 = 9977;
 const GAMEPLAY: &str = "https://gameplay.gog.com";
+/// Największa treść wiadomości od gry (prawdziwe mają kilka–kilkaset KB).
+const MAX_TRESC: u32 = 16 << 20;
 
 // ---------------------------------------------------------------- nagłówek (proto2 z rozszerzeniami – ręcznie)
 
@@ -523,7 +525,9 @@ pub enum Zdarzenie {
 
 struct Gra {
     client_id: String,
-    token: String,
+    sekret: String,
+    /// Żyje godzinę, a gra – dłużej; odnawia go [`Usluga::swiezy_token`].
+    token: crate::konto::TokenGry,
     uid: String,
     /// id osiągnięcia → (klucz, nazwa, opis)
     osiagniecia: HashMap<u64, (String, String, String)>,
@@ -561,7 +565,15 @@ impl Usluga {
             .await
             .with_context(|| format!("port {PORT} zajęty – czy działa GOG Galaxy albo comet?"))?;
         loop {
-            let (s, _) = l.accept().await?;
+            let s = match l.accept().await {
+                Ok((s, _)) => s,
+                // chwilowy błąd (np. zerwane połączenie, limit plików) nie może wyłączyć usługi do końca gry
+                Err(e) => {
+                    let _ = self.zdarzenia.send(Zdarzenie::Blad(format!("połączenie: {e}")));
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    continue;
+                }
+            };
             // tylko programy tego samego użytkownika (gra pod Wine działa jako on); w razie wątpliwości – odmowa
             if !ten_sam_uzytkownik(&s) {
                 let _ = self.zdarzenia.send(Zdarzenie::Blad("odrzucono połączenie z programu innego użytkownika".into()));
@@ -588,6 +600,9 @@ impl Usluga {
             let mut hb = vec![0; hl];
             s.read_exact(&mut hb).await?;
             let h = Naglowek::dekoduj(&hb)?;
+            if h.rozmiar > MAX_TRESC {
+                bail!("wiadomość {}/{} ma {} B – za dużo", h.sort, h.typ, h.rozmiar);
+            }
             let mut tresc = vec![0; h.rozmiar as usize];
             s.read_exact(&mut tresc).await?;
             if std::env::var_os("OPENGALAXY_SDK_DEBUG").is_some() {
@@ -642,25 +657,20 @@ impl Usluga {
                     return Ok(Some((AUTH_INFO_RESPONSE, vec![], Some(KOD_ODMOWA))));
                 }
                 let sek = r.client_secret.unwrap_or_default();
-                let t = self.klient.tokeny().await?;
-                let url = format!(
-                    "{}/token?client_id={cid}&client_secret={sek}&grant_type=refresh_token&refresh_token={}&without_new_session=1",
-                    stale::AUTH,
-                    t.refresh_token
-                );
-                let resp = self.klient.http().get(&url).send().await?;
-                if !resp.status().is_success() {
-                    let _ = self.zdarzenia.send(Zdarzenie::Blad(format!("token gry {cid}: HTTP {}", resp.status())));
-                    return Ok(Some((AUTH_INFO_RESPONSE, vec![], Some(KOD_BRAK_AUTORYZACJI))));
-                }
-                let v: Value = resp.json().await?;
-                let token = v["access_token"].as_str().context("brak access_token")?.to_string();
+                let t = match crate::konto::token_gry(&self.klient, &cid, &sek).await {
+                    Ok(t) => t,
+                    Err(e) => {
+                        let _ = self.zdarzenia.send(Zdarzenie::Blad(format!("{e:#}")));
+                        return Ok(Some((AUTH_INFO_RESPONSE, vec![], Some(KOD_BRAK_AUTORYZACJI))));
+                    }
+                };
                 let nazwa = self.nazwa_uzytkownika(&t.user_id).await.unwrap_or_default();
                 let uid: u64 = t.user_id.parse().context("user_id")?;
                 *gra.lock().await = Some(Gra {
                     client_id: cid.clone(),
-                    token,
+                    sekret: sek,
                     uid: t.user_id.clone(),
+                    token: t.clone(),
                     osiagniecia: HashMap::new(),
                     statystyki: HashMap::new(),
                 });
@@ -668,7 +678,7 @@ impl Usluga {
                 ok(
                     AUTH_INFO_RESPONSE,
                     AuthInfoResponse {
-                        refresh_token: v["refresh_token"].as_str().map(String::from),
+                        refresh_token: t.refresh_token,
                         environment_type: Some(0),
                         user_id: Some(id_uzytkownika_sdk(uid)),
                         user_name: Some(nazwa),
@@ -842,7 +852,8 @@ impl Usluga {
                             .encode_to_vec(),
                     ),
                     // brak poprawy wyniku (HTTP 409 w gameplay) – błąd jak w Galaxy, gra zostaje przy starym wyniku
-                    Err(_) => Ok(Some((SET_LEADERBOARD_SCORE_RESPONSE, vec![], Some(KOD_KONFLIKT)))),
+                    Err(e) if e.is::<crate::wyniki::BezPoprawy>() => Ok(Some((SET_LEADERBOARD_SCORE_RESPONSE, vec![], Some(KOD_KONFLIKT)))),
+                    Err(e) => Err(e),
                 }
             }
             CREATE_LEADERBOARD_REQUEST => {
@@ -862,9 +873,18 @@ impl Usluga {
 
     /// Klient tabel wyników z tokenem gry z AUTH_INFO.
     async fn wyniki(&self, gra: &Mutex<Option<Gra>>) -> Result<crate::wyniki::Gra> {
-        let g = gra.lock().await;
-        let g = g.as_ref().context("brak AUTH_INFO")?;
-        Ok(crate::wyniki::Gra { client_id: g.client_id.clone(), token: g.token.clone(), uid: g.uid.clone() })
+        let mut g = gra.lock().await;
+        let g = g.as_mut().context("brak AUTH_INFO")?;
+        self.swiezy_token(g, None).await?;
+        Ok(crate::wyniki::Gra { client_id: g.client_id.clone(), token: g.token.access_token.clone(), uid: g.uid.clone() })
+    }
+
+    /// Odnawia token gry, gdy wygasa albo gdy serwer go `odrzucil`.
+    async fn swiezy_token(&self, g: &mut Gra, odrzucil: Option<&str>) -> Result<()> {
+        if !g.token.wazny() || odrzucil == Some(g.token.access_token.as_str()) {
+            g.token = crate::konto::token_gry(&self.klient, &g.client_id, &g.sekret).await?;
+        }
+        Ok(())
     }
 
     async fn nazwa_uzytkownika(&self, uid: &str) -> Result<String> {
@@ -873,13 +893,28 @@ impl Usluga {
     }
 
     /// REST `gameplay.gog.com/clients/{client_id}/users/{uid}/{sciezka}` z tokenem gry.
-    async fn rest(&self, g: &Gra, m: reqwest::Method, sciezka: &str, cialo: Option<Value>) -> Result<Value> {
+    /// Chwilowy brak sieci i błędy serwera są ponawiane – inaczej odblokowane osiągnięcie by przepadło.
+    async fn rest(&self, g: &mut Gra, m: reqwest::Method, sciezka: &str, cialo: Option<Value>) -> Result<Value> {
         let url = format!("{GAMEPLAY}/clients/{}/users/{}/{sciezka}", g.client_id, g.uid);
-        let mut z = self.klient.http().request(m.clone(), &url).bearer_auth(&g.token);
-        if let Some(c) = cialo {
-            z = z.json(&c);
-        }
-        let r = z.send().await.with_context(|| format!("{m} {url}"))?;
+        let mut proba = 0;
+        let r = loop {
+            self.swiezy_token(g, None).await?;
+            let mut z = self.klient.http().request(m.clone(), &url).bearer_auth(&g.token.access_token);
+            if let Some(c) = &cialo {
+                z = z.json(c);
+            }
+            let r = z.send().await.with_context(|| format!("{m} {url}"));
+            proba += 1;
+            match r {
+                Ok(r) if r.status() == reqwest::StatusCode::UNAUTHORIZED && proba == 1 => {
+                    let stary = g.token.access_token.clone();
+                    self.swiezy_token(g, Some(&stary)).await?;
+                }
+                Ok(r) if r.status().is_server_error() && proba < 4 => tokio::time::sleep(std::time::Duration::from_secs(proba)).await,
+                Err(_) if proba < 4 => tokio::time::sleep(std::time::Duration::from_secs(proba)).await,
+                r => break r?,
+            }
+        };
         let s = r.status();
         if !s.is_success() {
             if s.is_server_error() {

@@ -37,6 +37,56 @@ pub struct SzczegolyGry {
     pub tagi: Vec<String>,
 }
 
+/// Encje HTML (nazwane spotykane w opisach GOG i liczbowe) → znaki; nieznane zostają.
+fn encje(s: &str) -> String {
+    let mut w = String::with_capacity(s.len());
+    let mut r = s;
+    while let Some(i) = r.find('&') {
+        w.push_str(&r[..i]);
+        r = &r[i..];
+        let znak = r.find(';').filter(|k| *k <= 10).and_then(|k| {
+            let e = &r[1..k];
+            let z = match e {
+                "amp" => '&',
+                "quot" => '"',
+                "apos" => '\'',
+                "nbsp" => ' ',
+                "lt" => '<',
+                "gt" => '>',
+                "ndash" => '–',
+                "mdash" => '—',
+                "hellip" => '…',
+                "lsquo" => '‘',
+                "rsquo" => '’',
+                "ldquo" => '“',
+                "rdquo" => '”',
+                "bdquo" => '„',
+                "bull" => '•',
+                "middot" => '·',
+                "copy" => '©',
+                "reg" => '®',
+                "trade" => '™',
+                "times" => '×',
+                "eacute" => 'é',
+                _ => {
+                    let n = e.strip_prefix('#')?;
+                    let kod = match n.strip_prefix(['x', 'X']) {
+                        Some(h) => u32::from_str_radix(h, 16).ok()?,
+                        None => n.parse().ok()?,
+                    };
+                    char::from_u32(kod).filter(|c| !c.is_control())?
+                }
+            };
+            Some((z, k + 1))
+        });
+        let (z, ile) = znak.unwrap_or(('&', 1));
+        w.push(z);
+        r = &r[ile..];
+    }
+    w.push_str(r);
+    w
+}
+
 /// Prosty HTML → tekst: akapity, nagłówki i punkty listy jako nowe wiersze, encje podstawowe.
 pub fn html_na_tekst(h: &str) -> String {
     let mut s = String::with_capacity(h.len());
@@ -44,7 +94,8 @@ pub fn html_na_tekst(h: &str) -> String {
     let b = h.as_bytes();
     while i < b.len() {
         if b[i] == b'<' {
-            let koniec = h[i..].find('>').map(|k| i + k).unwrap_or(b.len() - 1);
+            // niedomknięty znacznik na końcu: reszta tekstu odpada
+            let Some(koniec) = h[i..].find('>').map(|k| i + k) else { break };
             let tag = h[i + 1..koniec].trim_start_matches('/').to_lowercase();
             let nazwa: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
             match nazwa.as_str() {
@@ -59,13 +110,7 @@ pub fn html_na_tekst(h: &str) -> String {
             i = k;
         }
     }
-    let s = s
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">");
+    let s = encje(&s);
     // zwiń puste wiersze
     let mut out = String::new();
     let mut pusty = 0;
@@ -91,7 +136,7 @@ fn https(u: &str) -> String {
 /// Posiadane produkty konta (gry i DLC).
 pub async fn posiadane(k: &Klient) -> Result<HashSet<String>> {
     let v: Value = k.get_json("https://embed.gog.com/user/data/games").await?;
-    Ok(v["owned"].as_array().into_iter().flatten().map(|x| x.as_u64().map(|n| n.to_string()).unwrap_or_else(|| x.to_string())).collect())
+    Ok(v["owned"].as_array().into_iter().flatten().map(|x| x.as_u64().map(|n| n.to_string()).or_else(|| x.as_str().map(String::from)).unwrap_or_default()).filter(|x| !x.is_empty()).collect())
 }
 
 pub async fn szczegoly(k: &Klient, id: &str, jezyk: &str) -> Result<SzczegolyGry> {
@@ -147,6 +192,10 @@ mod testy {
     fn html() {
         let t = super::html_na_tekst("<h4>Update 1.0 &amp; more</h4><ul><li>Fix A</li><li>Fix B</li></ul><p>Koniec</p>");
         assert_eq!(t, "Update 1.0 & more\n\n• Fix A\n• Fix B\n\nKoniec");
+        // niedomknięty znacznik i encje
+        assert_eq!(super::html_na_tekst("Gra<"), "Gra");
+        assert_eq!(super::html_na_tekst("Zażółć <b gęś"), "Zażółć");
+        assert_eq!(super::html_na_tekst("It&rsquo;s &#8211; &#x2122; &amp;lt; AT&T &nieznana;"), "It’s – ™ &lt; AT&T &nieznana;");
     }
 }
 

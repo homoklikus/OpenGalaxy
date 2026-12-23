@@ -80,6 +80,60 @@ pub fn katalog_instalatorow() -> Result<PathBuf> {
     Ok(katalog_gier()?.join("Installers"))
 }
 
+/// Zapis przez plik tymczasowy i zmianę nazwy: przerwany zapis (awaria, pełny dysk) nie niszczy poprzedniej
+/// treści, a inny proces nigdy nie zobaczy pliku w połowie.
+pub fn zapisz_atomowo(p: &Path, dane: &[u8]) -> Result<()> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NR: AtomicU32 = AtomicU32::new(0);
+    if let Some(k) = p.parent() {
+        std::fs::create_dir_all(k)?;
+    }
+    let nazwa = p.file_name().context("ścieżka bez nazwy pliku")?.to_string_lossy();
+    let tmp = p.with_file_name(format!(".{nazwa}.{}-{}.tmp", std::process::id(), NR.fetch_add(1, Ordering::Relaxed)));
+    let zapis = || -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(dane)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, p)
+    };
+    zapis().inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+    .with_context(|| format!("zapis {}", p.display()))
+}
+
+/// Czyta plik JSON z ustawieniami. Uszkodzony plik zostaje obok jako `….uszkodzony` (następny zapis by go nadpisał).
+pub fn wczytaj_json<T: serde::de::DeserializeOwned + Default>(p: &Path) -> T {
+    let Ok(b) = std::fs::read(p) else { return T::default() };
+    serde_json::from_slice(&b).unwrap_or_else(|e| {
+        let kopia = p.with_extension("json.uszkodzony");
+        eprintln!("{}: {e} – używam wartości domyślnych, kopia w {}", p.display(), kopia.display());
+        let _ = std::fs::copy(p, kopia);
+        T::default()
+    })
+}
+
+/// Blokada między procesami (`og` i interfejs), zwalniana po upuszczeniu pliku. Czeka na swoją kolej.
+pub fn blokada(nazwa: &str) -> Result<std::fs::File> {
+    let k = konfiguracja()?;
+    std::fs::create_dir_all(&k)?;
+    let f = std::fs::File::options().create(true).truncate(false).write(true).open(k.join(format!(".{nazwa}.lock")))?;
+    // system plików bez blokad: działamy jak dotąd, bez niej
+    let _ = f.lock();
+    Ok(f)
+}
+
+/// Pojemność i wolne miejsce (bajty) dysku z podaną ścieżką; nieistniejąca ścieżka – najbliższy katalog nadrzędny.
+pub fn dysk(p: &Path) -> Option<(u64, u64)> {
+    let mut k = p.to_path_buf();
+    while !k.exists() {
+        k = k.parent()?.to_path_buf();
+    }
+    let s = rustix::fs::statvfs(&k).ok()?;
+    Some((s.f_blocks * s.f_frsize, s.f_bavail * s.f_frsize))
+}
+
 /// Plik z tokenami konta (prawa 0600).
 pub fn plik_konta() -> Result<PathBuf> {
     Ok(konfiguracja()?.join("konto.json"))
@@ -144,17 +198,10 @@ pub struct UstawieniaOgolne {
 
 impl UstawieniaOgolne {
     pub fn wczytaj() -> Self {
-        konfiguracja()
-            .ok()
-            .and_then(|k| std::fs::read(k.join("ustawienia.json")).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        konfiguracja().map(|k| wczytaj_json(&k.join("ustawienia.json"))).unwrap_or_default()
     }
     pub fn zapisz(&self) -> Result<()> {
-        let k = konfiguracja()?;
-        std::fs::create_dir_all(&k)?;
-        std::fs::write(k.join("ustawienia.json"), serde_json::to_vec_pretty(self)?)?;
-        Ok(())
+        zapisz_atomowo(&konfiguracja()?.join("ustawienia.json"), &serde_json::to_vec_pretty(self)?)
     }
     /// Limit (MB/s) obowiązujący o danej godzinie lokalnej, z uwzględnieniem harmonogramu.
     pub fn limit_o_godzinie(&self, godzina: u8) -> u64 {
@@ -215,6 +262,20 @@ impl UstawieniaOgolne {
 #[cfg(test)]
 mod testy {
     use super::UstawieniaOgolne;
+
+    #[test]
+    fn zapis_atomowy_i_uszkodzony_plik() {
+        let d = std::env::temp_dir().join(format!("og-sciezki-{}", std::process::id()));
+        let p = d.join("a/x.json");
+        super::zapisz_atomowo(&p, b"[1,2]").unwrap();
+        assert_eq!(super::wczytaj_json::<Vec<i32>>(&p), [1, 2]);
+        assert_eq!(std::fs::read_dir(d.join("a")).unwrap().count(), 1); // bez plików tymczasowych
+        std::fs::write(&p, b"[1,").unwrap();
+        assert!(super::wczytaj_json::<Vec<i32>>(&p).is_empty());
+        assert_eq!(std::fs::read(d.join("a/x.json.uszkodzony")).unwrap(), b"[1,");
+        assert!(super::dysk(&d.join("nie/ma")).is_some_and(|(r, w)| r >= w && r > 0));
+        std::fs::remove_dir_all(d).unwrap();
+    }
 
     #[test]
     fn harmonogram_limitu() {

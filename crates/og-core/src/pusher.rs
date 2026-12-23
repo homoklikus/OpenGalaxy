@@ -97,8 +97,24 @@ pub async fn sluchaj(k: &Klient, tematy: &[&str], mut na_zdarzenie: impl FnMut(Z
         ))
         .await?;
     }
-    while let Some(m) = ws.next().await {
-        let b = match m? {
+    // zerwane bez pożegnania połączenie (uśpienie komputera, zmiana sieci) wyglądałoby na ciszę bez końca:
+    // po minucie ciszy pytamy (ping), po trzech uznajemy połączenie za martwe
+    let mut cisza = 0;
+    loop {
+        let m = match tokio::time::timeout(std::time::Duration::from_secs(60), ws.next()).await {
+            Ok(Some(m)) => {
+                cisza = 0;
+                m?
+            }
+            Ok(None) => break,
+            Err(_) if cisza < 2 => {
+                cisza += 1;
+                ws.send(Message::Ping(Default::default())).await?;
+                continue;
+            }
+            Err(_) => bail!("serwer powiadomień nie odpowiada"),
+        };
+        let b = match m {
             Message::Binary(b) => b,
             Message::Close(_) => return Ok(()),
             _ => continue,

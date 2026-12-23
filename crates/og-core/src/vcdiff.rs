@@ -92,7 +92,7 @@ impl<'a> Czytnik<'a> {
         bail!("zbyt długa liczba w różnicy VCDIFF")
     }
     fn wycinek(&mut self, n: usize) -> Result<&'a [u8]> {
-        let w = self.d.get(self.p..self.p + n).context("różnica VCDIFF urwana")?;
+        let w = self.d.get(self.p..self.p.checked_add(n).context("różnica VCDIFF urwana")?).context("różnica VCDIFF urwana")?;
         self.p += n;
         Ok(w)
     }
@@ -193,7 +193,8 @@ pub fn dekoduj<Z: Read + Seek, C: Write>(roznica: &[u8], zrodlo: &mut Z, cel: &m
         let mut instr = Czytnik { d: r.wycinek(dl_instr)?, p: 0 };
         let mut adr = Czytnik { d: r.wycinek(dl_adr)?, p: 0 };
         let s = segment.len() as u64;
-        let mut wyj: Vec<u8> = Vec::with_capacity(dl_okna);
+        // rozmiar deklaruje sama różnica – uszkodzona nie może zająć całej pamięci
+        let mut wyj: Vec<u8> = Vec::with_capacity(dl_okna.min(64 << 20));
         let mut pamiec = Adresy::nowe();
         while !instr.koniec() {
             let kod = instr.bajt()?;
@@ -203,6 +204,9 @@ pub fn dekoduj<Z: Read + Seek, C: Write>(roznica: &[u8], zrodlo: &mut Z, cel: &m
                     continue;
                 }
                 let rozmiar = if i.rozmiar == 0 { instr.liczba()? as usize } else { i.rozmiar as usize };
+                if rozmiar > dl_okna - wyj.len().min(dl_okna) {
+                    bail!("różnica VCDIFF zapisuje więcej, niż zapowiada okno");
+                }
                 match i.typ {
                     Typ::Add => wyj.extend_from_slice(dane.wycinek(rozmiar)?),
                     Typ::Run => {

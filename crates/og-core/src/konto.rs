@@ -11,6 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{sciezki, stale};
 
@@ -35,10 +36,6 @@ struct OdpowiedzTokenu {
     user_id: String,
     #[serde(default)]
     session_id: Option<String>,
-    #[serde(default)]
-    error: Option<String>,
-    #[serde(default)]
-    error_description: Option<String>,
 }
 
 fn teraz() -> u64 {
@@ -83,7 +80,7 @@ fn zapisz_prywatnie(p: &Path, dane: &[u8]) -> Result<()> {
     if let Some(k) = p.parent() {
         fs::create_dir_all(k)?;
     }
-    let tmp = p.with_extension("tmp");
+    let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
     let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
     f.write_all(dane)?;
     f.sync_all()?;
@@ -119,21 +116,73 @@ pub fn kod_z_wejscia(wejscie: &str) -> Result<String> {
     Ok(w.to_string())
 }
 
+/// GET do auth.gog.com. Adres zawiera refresh token, więc błędy połączenia są pokazywane bez adresu.
+async fn odpowiedz_auth(http: &reqwest::Client, u: url::Url) -> Result<Value> {
+    let r = http.get(u).send().await.map_err(reqwest::Error::without_url).context("połączenie z auth.gog.com")?;
+    let status = r.status();
+    let tekst = r.text().await.map_err(reqwest::Error::without_url).context("odpowiedź auth.gog.com")?;
+    let v: Value = serde_json::from_str(&tekst).unwrap_or(Value::Null);
+    if let Some(e) = blad_auth(&v) {
+        bail!("auth.gog.com odrzucił żądanie (HTTP {status}): {e}");
+    }
+    if !status.is_success() {
+        bail!("auth.gog.com: HTTP {status}");
+    }
+    Ok(v)
+}
+
+/// Opis błędu OAuth: `{"error": "invalid_grant", "error_description": "…"}`.
+fn blad_auth(v: &Value) -> Option<String> {
+    let e = v["error"].as_str()?;
+    Some(match v["error_description"].as_str() {
+        Some(o) => format!("{e} – {o}"),
+        None => e.to_string(),
+    })
+}
+
+/// Token gry (zapisy w chmurze, osiągnięcia, tabele wyników).
+#[derive(Clone, Debug)]
+pub struct TokenGry {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub user_id: String,
+    /// Czas wygaśnięcia (sekundy uniksowe).
+    pub wygasa: u64,
+}
+
+impl TokenGry {
+    pub fn wazny(&self) -> bool {
+        self.wygasa > teraz() + 120
+    }
+}
+
+/// Wymienia refresh token użytkownika na token gry (`without_new_session=1` – sesja użytkownika bez zmian).
+pub async fn token_gry(k: &crate::Klient, client_id: &str, client_secret: &str) -> Result<TokenGry> {
+    let t = k.tokeny().await?;
+    let mut u = url::Url::parse(&format!("{}/token", stale::AUTH))?;
+    u.query_pairs_mut()
+        .append_pair("client_id", client_id)
+        .append_pair("client_secret", client_secret)
+        .append_pair("grant_type", "refresh_token")
+        .append_pair("refresh_token", &t.refresh_token)
+        .append_pair("without_new_session", "1");
+    let v = odpowiedz_auth(k.http(), u).await.with_context(|| format!("token gry {client_id}"))?;
+    Ok(TokenGry {
+        access_token: v["access_token"].as_str().context("token gry: brak access_token")?.into(),
+        refresh_token: v["refresh_token"].as_str().map(String::from),
+        user_id: v["user_id"].as_str().map(String::from).unwrap_or(t.user_id),
+        wygasa: teraz() + v["expires_in"].as_u64().unwrap_or(3600),
+    })
+}
+
 async fn zadanie_tokenu(http: &reqwest::Client, parametry: &[(&str, &str)]) -> Result<Tokeny> {
     let mut u = url::Url::parse(&format!("{}/token", stale::AUTH))?;
     u.query_pairs_mut()
         .append_pair("client_id", stale::CLIENT_ID)
         .append_pair("client_secret", stale::CLIENT_SECRET)
         .extend_pairs(parametry);
-    let r = http.get(u).send().await.context("połączenie z auth.gog.com")?;
-    let status = r.status();
-    let o: OdpowiedzTokenu = r
-        .json()
-        .await
-        .with_context(|| format!("niezrozumiała odpowiedź auth.gog.com (HTTP {status})"))?;
-    if let Some(e) = o.error {
-        bail!("auth.gog.com odrzucił żądanie: {e} {}", o.error_description.unwrap_or_default());
-    }
+    let v = odpowiedz_auth(http, u).await?;
+    let o: OdpowiedzTokenu = serde_json::from_value(v).context("niezrozumiała odpowiedź auth.gog.com")?;
     Ok(Tokeny {
         access_token: o.access_token,
         refresh_token: o.refresh_token,
@@ -167,6 +216,13 @@ mod testy {
         assert_eq!(k, "ABC-123_x");
         assert_eq!(kod_z_wejscia("  XYZ ").unwrap(), "XYZ");
         assert!(kod_z_wejscia("https://embed.gog.com/on_login_success?origin=client").is_err());
+    }
+
+    #[test]
+    fn blad_oauth() {
+        let v = serde_json::json!({"error": "invalid_grant", "error_description": "The refresh token is invalid."});
+        assert_eq!(blad_auth(&v).unwrap(), "invalid_grant – The refresh token is invalid.");
+        assert!(blad_auth(&serde_json::json!({"access_token": "x"})).is_none());
     }
 
     #[test]

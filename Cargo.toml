@@ -6,8 +6,8 @@ members = ["crates/og-core", "crates/og-cli", "crates/og-ui"]
 version = "0.2.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
-repository = "https://example.invalid/opengalaxy"
-rust-version = "1.85"
+repository = "https://github.com/homoklikus/OpenGalaxy"
+rust-version = "1.89"
 
 [workspace.dependencies]
 anyhow = "1"
@@ -29,4 +29,5 @@ tokio-tungstenite = { version = "0.26", default-features = false, features = ["c
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 md5 = "0.7"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+rustix = { version = "1", features = ["fs"] }

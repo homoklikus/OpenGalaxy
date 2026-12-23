@@ -45,6 +45,9 @@ struct OdpowiedzBiblioteki {
     #[serde(default)]
     total_count: Option<u64>,
     items: Vec<Wydanie>,
+    /// Następna strona (GOG oddaje po 500 wydań).
+    #[serde(default)]
+    next_page_token: Option<String>,
 }
 
 /// Opis wydania z gamesdb (wybrane pola).
@@ -120,8 +123,22 @@ fn opis_z_gamesdb(v: &Value) -> OpisWydania {
 /// Posiadane wydania ze wszystkich platform.
 pub async fn wydania(k: &Klient) -> Result<(Vec<Wydanie>, Option<u64>)> {
     let uid = k.tokeny().await?.user_id;
-    let o: OdpowiedzBiblioteki = k.get_json(&format!("{}/users/{uid}/releases", stale::LIBRARY)).await?;
-    Ok((o.items, o.total_count))
+    let baza = format!("{}/users/{uid}/releases", stale::LIBRARY);
+    let mut url = baza.clone();
+    let mut odwiedzone = std::collections::HashSet::new();
+    let (mut wszystkie, mut razem) = (Vec::new(), None);
+    loop {
+        let o: OdpowiedzBiblioteki = k.get_json(&url).await?;
+        wszystkie.extend(o.items);
+        razem = o.total_count.or(razem);
+        match o.next_page_token.filter(|t| !t.is_empty()) {
+            // jak Galaxy: powtórzony token strony kończy pobieranie
+            Some(t) if odwiedzone.insert(t.clone()) => {
+                url = format!("{baza}?page_token={}", url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>());
+            }
+            _ => return Ok((wszystkie, razem)),
+        }
+    }
 }
 
 /// Opis jednego wydania z gamesdb.
@@ -143,7 +160,17 @@ pub async fn biblioteka(k: &Klient) -> Result<(Vec<Gra>, Option<u64>)> {
     })?;
     let czasy = &czasy;
     let mut gry: Vec<Gra> = stream::iter(ws.into_iter().map(|w| async move {
-        let r = opis(k, &w).await;
+        // przejściowy błąd jednego z kilkuset zapytań ukryłby grę w bibliotece
+        let mut r = opis(k, &w).await;
+        for s in [1, 3] {
+            match &r {
+                Err(e) if !format!("{e:#}").contains("HTTP 4") => {
+                    tokio::time::sleep(std::time::Duration::from_secs(s)).await;
+                    r = opis(k, &w).await;
+                }
+                _ => break,
+            }
+        }
         Gra {
             klucz: w.klucz(),
             opis: r.as_ref().ok().cloned(),

@@ -99,6 +99,9 @@ pub struct Lokalizacja {
     pub wzor: String,
     /// Katalog na dysku; `None` gdy wymaga prefiksu Wine, który jeszcze nie istnieje.
     pub katalog: Option<PathBuf>,
+    /// Pliki dostarczone z grą (ścieżka → wpis instalacji): dopóki są niezmienione, nie są zapisem gracza.
+    #[serde(skip)]
+    pub fabryczne: std::sync::Arc<std::collections::HashMap<PathBuf, crate::instalacja::WpisPliku>>,
 }
 
 /// Lokalizacje zapisów gry z remote-config (platforma `Windows` albo `MacOS`).
@@ -175,7 +178,7 @@ pub fn rozwin(wzor: &str, katalog_gry: &Path, drive_c: Option<&Path>) -> Option<
 
 // ---------------------------------------------------------------- stan synchronizacji
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct StanPliku {
     /// Etag (MD5 treści gzip) w chmurze po ostatniej synchronizacji.
     hash: String,
@@ -193,9 +196,7 @@ fn wczytaj_stan(id: &str) -> BTreeMap<String, StanPliku> {
 
 fn zapisz_stan(id: &str, s: &BTreeMap<String, StanPliku>) -> Result<()> {
     let p = plik_stanu(id)?;
-    fs::create_dir_all(p.parent().unwrap())?;
-    fs::write(p, serde_json::to_vec_pretty(s)?)?;
-    Ok(())
+    sciezki::zapisz_atomowo(&p, &serde_json::to_vec_pretty(s)?)
 }
 
 // ---------------------------------------------------------------- usługa
@@ -211,25 +212,21 @@ struct Obiekt {
 /// Połączenie z chmurą jednej gry (token gry).
 pub struct Chmura {
     http: reqwest::Client,
+    /// Wysyłanie dużych zapisów na wolnym łączu trwa dłużej niż zwykły limit ciszy serwera.
+    wysylka: reqwest::Client,
     token: String,
     baza: String,
 }
 
 impl Chmura {
     pub async fn polacz(k: &Klient, client_id: &str, client_secret: &str) -> Result<Self> {
-        let t = k.tokeny().await?;
-        let url = format!(
-            "{}/token?client_id={client_id}&client_secret={client_secret}&grant_type=refresh_token&refresh_token={}&without_new_session=1",
-            stale::AUTH,
-            t.refresh_token
-        );
-        let r = k.http().get(&url).send().await.context("token gry")?;
-        if !r.status().is_success() {
-            bail!("token gry: HTTP {}", r.status());
-        }
-        let v: Value = r.json().await?;
-        let token = v["access_token"].as_str().context("token gry: brak access_token")?.to_string();
-        Ok(Self { http: k.http().clone(), token, baza: format!("{CLOUDSTORAGE}/{}/{client_id}", t.user_id) })
+        let t = crate::konto::token_gry(k, client_id, client_secret).await?;
+        let wysylka = reqwest::Client::builder()
+            .user_agent(stale::USER_AGENT)
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(1800))
+            .build()?;
+        Ok(Self { http: k.http().clone(), wysylka, token: t.access_token, baza: format!("{CLOUDSTORAGE}/{}/{client_id}", t.user_id) })
     }
 
     async fn lista(&self) -> Result<Vec<Obiekt>> {
@@ -264,7 +261,7 @@ impl Chmura {
         let gz = spakuj(tresc)?;
         let etag = format!("{:x}", md5::compute(&gz));
         let r = self
-            .http
+            .wysylka
             .put(format!("{}/{}", self.baza, sciezka_url(nazwa)))
             .bearer_auth(&self.token)
             .header("Content-Type", "application/octet-stream")
@@ -297,6 +294,19 @@ impl Chmura {
         }
         Ok(())
     }
+}
+
+/// Miejsce na dysku dla pliku z chmury: nazwa z serwera nie może wyjść poza katalog zapisów, a istniejące
+/// katalogi są dopasowywane bez rozróżniania wielkości liter.
+fn cel_pobrania(katalog: &Path, rel: &str) -> Result<PathBuf> {
+    let rel = crate::instalacja::sciezka_wzgledna(rel)?;
+    let nazwa = rel.file_name().context("ścieżka bez nazwy pliku")?;
+    let mut p = katalog.to_path_buf();
+    for c in rel.parent().into_iter().flat_map(|r| r.components()) {
+        let c = c.as_os_str().to_string_lossy();
+        p = crate::uruchamianie::rozwiaz_sciezke(&p, &c).unwrap_or_else(|| p.join(c.as_ref()));
+    }
+    Ok(p.join(nazwa))
 }
 
 fn sciezka_url(nazwa: &str) -> String {
@@ -344,9 +354,11 @@ fn pliki_lokalne(katalog: &Path) -> Vec<(String, PathBuf)> {
         let Ok(rd) = fs::read_dir(&d) else { continue };
         for e in rd.flatten() {
             let p = e.path();
-            if p.is_dir() {
+            let nazwa = e.file_name().to_string_lossy().to_string();
+            // dowiązania do katalogów (częste w prefiksach Wine) mogą wyprowadzać poza zapisy albo tworzyć pętlę
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
                 stos.push(p);
-            } else if p.is_file() && !p.to_string_lossy().contains(".og-konflikt-")
+            } else if p.is_file() && !nazwa.contains(".og-konflikt-") && !nazwa.ends_with(".og-part")
                 && let Ok(rel) = p.strip_prefix(katalog) {
                     v.push((rel.to_string_lossy().replace('\\', "/"), p));
                 }
@@ -355,12 +367,54 @@ fn pliki_lokalne(katalog: &Path) -> Vec<(String, PathBuf)> {
     v
 }
 
+/// Galaxy oznacza plik usunięty z chmury, wysyłając w jego miejsce pusty plik (gzip pustej treści).
+const PUSTY_GALAXY: &str = "aadd86936a80ee8a369579c3926f1b3c";
+
+fn usuniety(o: &Obiekt) -> bool {
+    o.hash == PUSTY_GALAXY || spakuj(b"").is_ok_and(|g| o.hash == format!("{:x}", md5::compute(g)))
+}
+
+/// Dopasowuje pliki lokalne do nazw w chmurze bez rozróżniania wielkości liter (Windows ich nie rozróżnia,
+/// więc `SAVE1.DAT` i `save1.dat` to ten sam zapis). Klucz wyniku: nazwa z chmury, a gdy jej nie ma – lokalna.
+fn dopasuj_nazwy<'a>(lokalne: Vec<(String, PathBuf)>, zdalne: impl Iterator<Item = &'a String> + Clone) -> BTreeMap<String, PathBuf> {
+    let dokladne: BTreeSet<&String> = zdalne.clone().collect();
+    let male: BTreeMap<String, &String> = zdalne.map(|n| (n.to_lowercase(), n)).collect();
+    let mut m = BTreeMap::new();
+    let (te_same, inne): (Vec<_>, Vec<_>) = lokalne.into_iter().partition(|(n, _)| dokladne.contains(n));
+    m.extend(te_same);
+    for (n, p) in inne {
+        match male.get(&n.to_lowercase()).filter(|z| !m.contains_key(z.as_str())) {
+            Some(z) => m.insert(z.to_string(), p),
+            None => m.insert(n, p),
+        };
+    }
+    m
+}
+
 /// Synchronizuje lokalizacje gry. `sucho` – tylko raport, bez zmian.
 pub async fn synchronizuj(c: &Chmura, id: &str, lokalizacje: &[Lokalizacja], tryb: Tryb, sucho: bool) -> Result<Raport> {
+    // `og graj` i przycisk w interfejsie nie mogą synchronizować tej samej gry naraz
+    let nazwa = format!("chmura-{id}");
+    let _blokada = tokio::task::spawn_blocking(move || sciezki::blokada(&nazwa)).await??;
+    let mut stan = wczytaj_stan(id);
+    let przed = stan.clone();
+    let wynik = synchronizuj_z(c, &mut stan, lokalizacje, tryb, sucho).await;
+    // także po błędzie w połowie: to, co się udało, jest już zsynchronizowane
+    if stan != przed && !sucho {
+        zapisz_stan(id, &stan)?;
+    }
+    wynik
+}
+
+async fn synchronizuj_z(
+    c: &Chmura,
+    stan: &mut BTreeMap<String, StanPliku>,
+    lokalizacje: &[Lokalizacja],
+    tryb: Tryb,
+    sucho: bool,
+) -> Result<Raport> {
     let mut raport = Raport::default();
     let zdalne = c.lista().await?;
-    let mut stan = wczytaj_stan(id);
-    let mut zmiana_stanu = false;
 
     for lok in lokalizacje {
         let Some(katalog) = &lok.katalog else {
@@ -373,7 +427,7 @@ pub async fn synchronizuj(c: &Chmura, id: &str, lokalizacje: &[Lokalizacja], try
         let przedrostek = format!("{}/", lok.nazwa);
         let zdalne_lok: BTreeMap<String, &Obiekt> =
             zdalne.iter().filter_map(|o| Some((o.name.strip_prefix(&przedrostek)?.to_string(), o))).collect();
-        let lokalne: BTreeMap<String, PathBuf> = pliki_lokalne(katalog).into_iter().collect();
+        let lokalne = dopasuj_nazwy(pliki_lokalne(katalog), zdalne_lok.keys());
         let wszystkie: BTreeSet<&String> = zdalne_lok.keys().chain(lokalne.keys()).collect();
         let mut najnowszy_wyslany = 0i64;
 
@@ -381,7 +435,9 @@ pub async fn synchronizuj(c: &Chmura, id: &str, lokalizacje: &[Lokalizacja], try
             let klucz = format!("{przedrostek}{rel}");
             let st = stan.get(&klucz).cloned();
             let lok_p = lokalne.get(rel);
-            let zd = zdalne_lok.get(rel);
+            // plik usunięty w chmurze na innym komputerze: traktujemy jak nieobecny, lokalny zostaje
+            let skasowany = zdalne_lok.get(rel).filter(|o| usuniety(o));
+            let zd = if skasowany.is_some() { None } else { zdalne_lok.get(rel) };
             let lok_t = lok_p.and_then(|p| mtime(p));
             let zmieniony_lok = match (&st, lok_t) {
                 (Some(s), Some(t)) => s.mtime != t,
@@ -401,6 +457,8 @@ pub async fn synchronizuj(c: &Chmura, id: &str, lokalizacje: &[Lokalizacja], try
                 Nic,
             }
             let akcja = match (lok_p.is_some(), zd.is_some()) {
+                // znacznik usunięcia i niezmieniony plik: nie przywracamy go w chmurze, dopóki gracz nie zapisze gry
+                (true, false) if skasowany.is_some() && st.is_some() && !zmieniony_lok => Akcja::Nic,
                 (true, false) => Akcja::Wyslij,
                 (false, true) => Akcja::Pobierz, // brak lokalnie: przywracamy, nigdy nie kasujemy w chmurze
                 (true, true) => match (zmieniony_lok, zmieniony_zd) {
@@ -410,6 +468,17 @@ pub async fn synchronizuj(c: &Chmura, id: &str, lokalizacje: &[Lokalizacja], try
                     (true, true) => Akcja::Konflikt,
                 },
                 (false, false) => Akcja::Nic,
+            };
+            // plik w postaci dostarczonej z grą (świeża instalacja) to nie postęp gracza – chmura ma pierwszeństwo
+            let fabryczny = matches!(akcja, Akcja::Wyslij | Akcja::Konflikt)
+                && lok_p.is_some_and(|p| lok.fabryczne.get(p).is_some_and(|w| w.nienaruszony(p)));
+            // pusty plik (np. po awarii albo przepełnieniu dysku) nie zastępuje zapisu w chmurze; dla Galaxy
+            // oznaczałby zresztą usunięcie
+            let pusty = lok_p.is_some_and(|p| fs::metadata(p).is_ok_and(|m| m.len() == 0));
+            let akcja = match (akcja, tryb) {
+                (Akcja::Wyslij | Akcja::Konflikt, _) if (fabryczny || pusty) && zd.is_some() => Akcja::Pobierz,
+                (Akcja::Wyslij, _) if fabryczny || pusty => Akcja::Nic,
+                (a, _) => a,
             };
             let akcja = match (akcja, tryb) {
                 (Akcja::Wyslij, Tryb::TylkoPobierz) | (Akcja::Pobierz, Tryb::TylkoWyslij) => Akcja::Nic,
@@ -423,7 +492,6 @@ pub async fn synchronizuj(c: &Chmura, id: &str, lokalizacje: &[Lokalizacja], try
                     if !sucho {
                         let etag = c.wyslij(&klucz, &fs::read(p)?, t).await?;
                         stan.insert(klucz.clone(), StanPliku { hash: etag, mtime: t });
-                        zmiana_stanu = true;
                         najnowszy_wyslany = najnowszy_wyslany.max(t);
                     }
                     raport.wyslane.push(klucz);
@@ -432,16 +500,24 @@ pub async fn synchronizuj(c: &Chmura, id: &str, lokalizacje: &[Lokalizacja], try
                     let o = zd.unwrap();
                     if !sucho {
                         let (tresc, czas) = c.pobierz(&o.name).await?;
-                        let cel = katalog.join(rel);
-                        fs::create_dir_all(cel.parent().unwrap())?;
-                        let tmp = cel.with_file_name(format!("{}.og-part", cel.file_name().unwrap().to_string_lossy()));
+                        if tresc.is_empty() {
+                            // znacznik usunięcia zapisany w inny sposób – nigdy nie nadpisujemy zapisu pustym plikiem
+                            raport.bez_zmian += 1;
+                            continue;
+                        }
+                        let cel = match lok_p {
+                            Some(p) => p.clone(),
+                            None => cel_pobrania(katalog, rel)?,
+                        };
+                        let r = cel.parent().context("ścieżka zapisu bez katalogu")?;
+                        fs::create_dir_all(r)?;
+                        let tmp = r.join(format!("{}.og-part", cel.file_name().context("ścieżka bez nazwy pliku")?.to_string_lossy()));
                         fs::write(&tmp, &tresc)?;
                         if let Some(t) = czas.or_else(|| czas_iso(&o.last_modified)) {
                             ustaw_mtime(&tmp, t);
                         }
                         fs::rename(&tmp, &cel)?;
                         stan.insert(klucz.clone(), StanPliku { hash: o.hash.clone(), mtime: mtime(&cel).unwrap_or(0) });
-                        zmiana_stanu = true;
                     }
                     raport.pobrane.push(klucz);
                 }
@@ -458,7 +534,6 @@ pub async fn synchronizuj(c: &Chmura, id: &str, lokalizacje: &[Lokalizacja], try
                     if tresc == lokalna {
                         // ta sama treść – tylko odnotuj
                         stan.insert(klucz.clone(), StanPliku { hash: o.hash.clone(), mtime: t_lok });
-                        zmiana_stanu = true;
                         raport.bez_zmian += 1;
                         continue;
                     }
@@ -466,6 +541,20 @@ pub async fn synchronizuj(c: &Chmura, id: &str, lokalizacje: &[Lokalizacja], try
                     let kopia = |p: &Path, kto: &str| {
                         p.with_file_name(format!("{}.og-konflikt-{kto}-{}", p.file_name().unwrap().to_string_lossy(), teraz()))
                     };
+                    // tryby jednostronne nie ruszają drugiej strony; konflikt zostaje do pełnej synchronizacji
+                    let dozwolone = match tryb {
+                        Tryb::Obie => true,
+                        Tryb::TylkoPobierz => t_lok < t_zd,
+                        Tryb::TylkoWyslij => t_lok >= t_zd,
+                    };
+                    if tresc.is_empty() || !dozwolone {
+                        if !tresc.is_empty() {
+                            raport.konflikty.push(klucz);
+                        } else {
+                            raport.bez_zmian += 1;
+                        }
+                        continue;
+                    }
                     if t_lok >= t_zd {
                         // lokalny nowszy: kopia chmurowej obok, wysyłamy lokalny
                         let k = kopia(p, "chmura");
@@ -481,7 +570,6 @@ pub async fn synchronizuj(c: &Chmura, id: &str, lokalizacje: &[Lokalizacja], try
                         ustaw_mtime(p, t_zd);
                         stan.insert(klucz.clone(), StanPliku { hash: o.hash.clone(), mtime: mtime(p).unwrap_or(0) });
                     }
-                    zmiana_stanu = true;
                     raport.konflikty.push(klucz);
                 }
             }
@@ -489,9 +577,6 @@ pub async fn synchronizuj(c: &Chmura, id: &str, lokalizacje: &[Lokalizacja], try
         if najnowszy_wyslany > 0 {
             c.oznacz_lokalizacje(&lok.nazwa, najnowszy_wyslany).await?;
         }
-    }
-    if zmiana_stanu {
-        zapisz_stan(id, &stan)?;
     }
     Ok(raport)
 }
@@ -515,12 +600,15 @@ pub async fn dla_gry(k: &Klient, gra: &crate::uruchamianie::Zainstalowana) -> Re
     let (cid, sekret) = instalacja::dane_klienta(k, &z.product_id, s, z.build_id.as_deref()).await?;
     let wzory = lokalizacje_zdalne(k, &cid, platforma).await?;
     let pref = crate::uruchamianie::katalog_prefiksu(&z.product_id)?;
+    let fabryczne = std::sync::Arc::new(
+        instalacja::wczytaj_liste(&gra.katalog).into_iter().map(|w| (gra.katalog.join(&w.sciezka), w)).collect::<std::collections::HashMap<_, _>>(),
+    );
     let drive_c = [pref.join("pfx/drive_c"), pref.join("drive_c")].into_iter().find(|p| p.is_dir());
     let lok = wzory
         .into_iter()
         .map(|(nazwa, wzor)| {
             let katalog = rozwin(&wzor, &gra.katalog, drive_c.as_deref());
-            Lokalizacja { nazwa, wzor, katalog }
+            Lokalizacja { nazwa, wzor, katalog, fabryczne: fabryczne.clone() }
         })
         .collect();
     Ok((Chmura::polacz(k, &cid, &sekret).await?, lok))
@@ -546,6 +634,129 @@ mod testy {
         assert_eq!(&gz[..10], &[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0x0b]);
         assert_eq!(rozpakuj(&gz).unwrap(), b"OpenGalaxy test zapisu w chmurze\n");
         assert_eq!(format!("{:x}", md5::compute(&gz)), "9b70a4abebf1ce7d90a91552471e7548");
+    }
+
+    type Magazyn = std::sync::Arc<std::sync::Mutex<BTreeMap<String, (Vec<u8>, i64)>>>;
+
+    /// Chmura w pamięci: lista, pobieranie i wysyłanie jak w cloudstorage.gog.com.
+    async fn chmura_testowa() -> (Chmura, Magazyn) {
+        use crate::serwer_testowy as st;
+        let m: Magazyn = Default::default();
+        let m2 = m.clone();
+        let baza = st::uruchom(move |met, p, h, tresc| {
+            let mut m = m2.lock().unwrap();
+            let nazwa = p.strip_prefix("/k").unwrap_or("").trim_start_matches('/').to_string();
+            match met {
+                "GET" if nazwa.is_empty() || nazwa.starts_with('?') => {
+                    let l: Vec<Value> = m
+                        .iter()
+                        .map(|(n, (t, c))| serde_json::json!({"name": n, "hash": format!("{:x}", md5::compute(t)), "last_modified": iso_z_czasu(*c)}))
+                        .collect();
+                    st::odpowiedz("200 OK", "", serde_json::to_string(&l).unwrap().as_bytes())
+                }
+                "GET" => {
+                    let (t, c) = &m[&nazwa];
+                    st::odpowiedz("200 OK", &format!("Content-Encoding: gzip\r\nX-Object-Meta-LocalLastModified: {}\r\n", iso_z_czasu(*c)), t)
+                }
+                "PUT" => {
+                    let c = h.lines().find_map(|l| l.strip_prefix("x-object-meta-locallastmodified: ")).and_then(|s| czas_iso(&s.to_uppercase())).unwrap();
+                    m.insert(nazwa, (tresc.to_vec(), c));
+                    st::odpowiedz("201 Created", "", b"")
+                }
+                _ => st::odpowiedz("204 No Content", "", b""),
+            }
+        })
+        .await;
+        let http = reqwest::Client::builder().gzip(true).build().unwrap();
+        (Chmura { http: http.clone(), wysylka: http, token: "t".into(), baza: format!("{baza}/k") }, m)
+    }
+
+    #[tokio::test]
+    async fn synchronizacja_nie_gubi_zapisow() {
+        let (c, m) = chmura_testowa().await;
+        let d = std::env::temp_dir().join(format!("og-sync-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let zapisz = |n: &str, t: &[u8], czas: i64| {
+            fs::write(d.join(n), t).unwrap();
+            ustaw_mtime(&d.join(n), czas);
+        };
+        let w_chmurze = |n: &str| m.lock().unwrap().get(n).map(|x| rozpakuj(&x.0).unwrap());
+        let do_chmury = |n: &str, t: &[u8], czas: i64| m.lock().unwrap().insert(n.into(), (spakuj(t).unwrap(), czas));
+        let fabryczny = crate::instalacja::WpisPliku { sciezka: "F.SAV".into(), rozmiar: 3, fragmenty: vec![], md5: Some(format!("{:x}", md5::compute(b"fab"))), link: None };
+        let lok = [Lokalizacja {
+            nazwa: "s".into(),
+            wzor: String::new(),
+            katalog: Some(d.clone()),
+            fabryczne: std::sync::Arc::new([(d.join("F.SAV"), fabryczny)].into()),
+        }];
+        let mut stan = BTreeMap::new();
+
+        // zwykła wymiana w obie strony
+        zapisz("a.sav", b"moj", 1000);
+        do_chmury("s/b.sav", b"zdalny", 2000);
+        // plik fabryczny po świeżej instalacji jest nowszy, ale postęp gracza leży w chmurze
+        zapisz("F.SAV", b"fab", 9000);
+        do_chmury("s/F.SAV", b"postep", 3000);
+        let r = synchronizuj_z(&c, &mut stan, &lok, Tryb::Obie, false).await.unwrap();
+        assert_eq!((r.wyslane.len(), r.pobrane.len(), r.konflikty.len()), (1, 2, 0));
+        assert_eq!(w_chmurze("s/a.sav").unwrap(), b"moj");
+        assert_eq!(fs::read(d.join("b.sav")).unwrap(), b"zdalny");
+        assert_eq!(fs::read(d.join("F.SAV")).unwrap(), b"postep");
+        assert_eq!(w_chmurze("s/F.SAV").unwrap(), b"postep");
+
+        // ponownie: nic do zrobienia
+        let r = synchronizuj_z(&c, &mut stan, &lok, Tryb::Obie, false).await.unwrap();
+        assert_eq!((r.wyslane.len(), r.pobrane.len(), r.bez_zmian), (0, 0, 3));
+
+        // usunięty na innym komputerze (pusty plik): lokalny zapis zostaje i nie wraca do chmury
+        do_chmury("s/a.sav", b"", 5000);
+        // pusty plik lokalny (awaria) nie niszczy zapisu w chmurze – jest z niej przywracany
+        zapisz("b.sav", b"", 6000);
+        let r = synchronizuj_z(&c, &mut stan, &lok, Tryb::Obie, false).await.unwrap();
+        assert_eq!(fs::read(d.join("a.sav")).unwrap(), b"moj");
+        assert_eq!(w_chmurze("s/a.sav").unwrap(), b"");
+        assert_eq!(fs::read(d.join("b.sav")).unwrap(), b"zdalny");
+        assert_eq!(r.wyslane.len(), 0);
+
+        // konflikt: nowszy wygrywa, starszy zostaje obok; tryb jednostronny nie wysyła
+        zapisz("b.sav", b"lokalny2", 8000);
+        do_chmury("s/b.sav", b"zdalny2", 7000);
+        let r = synchronizuj_z(&c, &mut stan, &lok, Tryb::TylkoPobierz, false).await.unwrap();
+        assert_eq!((r.wyslane.len(), r.konflikty.len()), (0, 1));
+        assert_eq!(w_chmurze("s/b.sav").unwrap(), b"zdalny2");
+        synchronizuj_z(&c, &mut stan, &lok, Tryb::Obie, false).await.unwrap();
+        assert_eq!(w_chmurze("s/b.sav").unwrap(), b"lokalny2");
+        let kopie: Vec<_> = fs::read_dir(&d).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".og-konflikt-chmura")).collect();
+        assert_eq!(fs::read(kopie[0].path()).unwrap(), b"zdalny2");
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn znacznik_usuniecia() {
+        let o = |h: &str| Obiekt { name: "saves/a".into(), hash: h.into(), last_modified: String::new() };
+        assert!(usuniety(&o(PUSTY_GALAXY)));
+        assert!(usuniety(&o(&format!("{:x}", md5::compute(spakuj(b"").unwrap())))));
+        assert!(!usuniety(&o("9b70a4abebf1ce7d90a91552471e7548")));
+    }
+
+    #[test]
+    fn nazwy_bez_wielkosci_liter() {
+        let z = ["saves/Save1.dat".to_string(), "b.sav".to_string()];
+        let l = vec![("SAVES/SAVE1.DAT".to_string(), PathBuf::from("/x/1")), ("b.sav".into(), "/x/2".into()), ("B.SAV".into(), "/x/3".into())];
+        let m = dopasuj_nazwy(l, z.iter());
+        assert_eq!(m["saves/Save1.dat"], PathBuf::from("/x/1"));
+        assert_eq!(m["b.sav"], PathBuf::from("/x/2"));
+        assert_eq!(m["B.SAV"], PathBuf::from("/x/3"));
+    }
+
+    #[test]
+    fn plik_z_chmury_zostaje_w_katalogu() {
+        let d = std::env::temp_dir().join(format!("og-chmura-{}", std::process::id()));
+        fs::create_dir_all(d.join("Saves")).unwrap();
+        assert_eq!(cel_pobrania(&d, "saves/a.sav").unwrap(), d.join("Saves/a.sav"));
+        assert_eq!(cel_pobrania(&d, "/etc/passwd").unwrap(), d.join("etc/passwd"));
+        assert!(cel_pobrania(&d, "../../x").is_err());
+        fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

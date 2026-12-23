@@ -261,6 +261,14 @@ enum Polecenie {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // `og … | head`: zamknięty potok to normalny koniec, nie awaria z komunikatem „panicked”
+    let domyslny = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        if p.payload().downcast_ref::<String>().is_some_and(|s| s.contains("Broken pipe")) {
+            std::process::exit(0);
+        }
+        domyslny(p);
+    }));
     let cli = Cli::parse();
     og_core::instalacja::stosuj_limit_z_ustawien();
     match cli.polecenie {
@@ -294,10 +302,7 @@ async fn main() -> Result<()> {
         Polecenie::Login { kod } => login(kod).await,
         Polecenie::Status => status(),
         Polecenie::Odswiez => {
-            let k = Klient::z_dysku()?;
-            let t = k.tokeny().await?;
-            let n = konto::odswiez(k.http(), &t).await?;
-            n.zapisz()?;
+            let n = Klient::z_dysku()?.wymus_odswiezenie().await?;
             println!("Token odświeżony, ważny {} min.", n.sekundy_do_wygasniecia() / 60);
             Ok(())
         }
@@ -328,7 +333,7 @@ async fn main() -> Result<()> {
         }
         Polecenie::Aktualizacje { auto: Some(a) } => {
             let mut u = og_core::sciezki::UstawieniaOgolne::wczytaj();
-            u.auto_aktualizacje = matches!(a.as_str(), "tak" | "on" | "1");
+            u.auto_aktualizacje = tak_nie(&a)?;
             u.zapisz()?;
             println!("Automatyczne aktualizacje gier: {}.", if u.auto_aktualizacje { "włączone" } else { "wyłączone" });
             Ok(())
@@ -340,7 +345,7 @@ async fn main() -> Result<()> {
             wykonaj_na_grze(&Klient::z_dysku()?, &g, og_core::instalacja::Tryb::Naprawa).await
         }
         Polecenie::Odinstaluj { gra, system, wszystko } => {
-            let g = og_core::uruchamianie::znajdz(&gra, system.as_deref())?;
+            let g = og_core::uruchamianie::znajdz_jednoznacznie(&gra, system.as_deref())?;
             let (n, zostalo) = og_core::instalacja::odinstaluj(&g, wszystko)?;
             if wszystko {
                 println!("Usunięto {} ({}) w całości: {}", g.znacznik.tytul, g.znacznik.system, g.katalog.display());
@@ -740,6 +745,7 @@ fn runnery() -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: Option<String>, zadanie: Option<&str>, gamemode: bool, mangohud: bool, zapamietaj: bool, sucho: bool) -> Result<()> {
     use og_core::uruchamianie as u;
     let g = u::znajdz(gra, system)?;
@@ -774,7 +780,10 @@ async fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: O
         return Ok(());
     }
     let og = og_core::sciezki::UstawieniaOgolne::wczytaj();
-    let k = Klient::z_dysku().ok();
+    // na czas gry (i synchronizacji zapisów) nikt nie może jej aktualizować ani odinstalować
+    let _blokada = og_core::instalacja::zablokuj(&g.katalog, false)?;
+    // bez zalogowania gramy lokalnie, zamiast próbować i pokazywać błędy
+    let k = matches!(Tokeny::wczytaj(), Ok(Some(_))).then(Klient::z_dysku).and_then(|k| k.ok());
     let chmura = og.chmura() && g.znacznik.system == "windows";
     if chmura
         && let Some(k) = &k
@@ -790,11 +799,13 @@ async fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: O
         && let Some(k) = &k {
             uruchom_sdk(k, &g, &ust, &r).await;
         }
-    let s = tokio::task::block_in_place(|| u::uruchom(&plan, &id))?;
+    let s = tokio::task::block_in_place(|| u::uruchom(&plan, &id));
     if og.obecnosc
         && let Some(k) = &k {
             let _ = og_core::gameplay::ustaw_obecnosc(k, None).await;
         }
+    // dopiero teraz: nieudany start też musi cofnąć status „gra w…”
+    let s = s?;
     if s.sekundy < 5 {
         eprintln!("Uwaga: gra zakończyła się po {} s – sprawdź komunikaty powyżej.", s.sekundy);
     }
@@ -823,14 +834,15 @@ async fn graj(gra: &str, system: Option<&str>, runner: Option<String>, dosbox: O
     Ok(())
 }
 
+fn tak_nie(s: &str) -> Result<bool> {
+    match s {
+        "tak" | "on" | "1" => Ok(true),
+        "nie" | "off" | "0" => Ok(false),
+        _ => anyhow::bail!("podaj tak albo nie"),
+    }
+}
+
 fn prywatnosc(obecnosc: Option<String>, czas_gry: Option<String>, chmura: Option<String>) -> Result<()> {
-    let tak_nie = |s: &str| -> Result<bool> {
-        match s {
-            "tak" | "on" | "1" => Ok(true),
-            "nie" | "off" | "0" => Ok(false),
-            _ => anyhow::bail!("podaj tak albo nie"),
-        }
-    };
     let mut u = og_core::sciezki::UstawieniaOgolne::wczytaj();
     if let Some(o) = obecnosc {
         u.obecnosc = tak_nie(&o)?;
@@ -877,6 +889,13 @@ async fn synchronizuj_chmure(
         }
     }
     let r = chmura::synchronizuj(&c, &g.znacznik.product_id, &lok, tryb, sucho).await?;
+    // przy grze (bez opisu na ekranie) powiadomienie pulpitu, jeśli użytkownik je włączył
+    if !gadatliwie && !r.konflikty.is_empty() && og_core::sciezki::UstawieniaOgolne::wczytaj().powiadomienia_chmura() {
+        let (tytul, ile) = (g.znacznik.tytul.clone(), r.konflikty.len());
+        tokio::task::spawn_blocking(move || {
+            powiadom_pulpit(&tytul, &format!("Zapisy w chmurze: konfliktów {ile}. Nowszy plik został użyty, starszy leży obok jako .og-konflikt-…"))
+        });
+    }
     let pref = if sucho { "Do zrobienia" } else { "Chmura" };
     if gadatliwie || !r.wyslane.is_empty() || !r.pobrane.is_empty() || !r.konflikty.is_empty() {
         println!(
@@ -929,11 +948,10 @@ async fn uruchom_sdk(
     }
     for e in std::fs::read_dir(&g.katalog).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().to_string();
-        if n.starts_with("goggame-") && n.ends_with(".info") {
-            if let Some(cid) = std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| v["clientId"].as_str().map(String::from)) {
+        if n.starts_with("goggame-") && n.ends_with(".info")
+            && let Some(cid) = std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| v["clientId"].as_str().map(String::from)) {
                 u.zezwol(&cid);
             }
-        }
     }
     tokio::spawn(async move {
         if let Err(e) = u.sluchaj().await {
@@ -1021,14 +1039,27 @@ async fn aktualizuj(gra: Option<String>, system: Option<&str>) -> Result<()> {
         Some(g) => vec![u::znajdz(&g, system)?],
         None => u::zainstalowane(),
     };
+    let mut bledy = 0;
     for g in &gry {
-        match instalacja::dostepna_aktualizacja(&k, g).await? {
-            Some(w) => {
+        let wynik = match instalacja::dostepna_aktualizacja(&k, g).await {
+            Ok(Some(w)) => {
                 println!("{} ({}): {} → {w}", g.znacznik.tytul, g.znacznik.system, g.znacznik.wersja);
-                wykonaj_na_grze(&k, g, instalacja::Tryb::Aktualizacja).await?;
+                wykonaj_na_grze(&k, g, instalacja::Tryb::Aktualizacja).await
             }
-            None => println!("{} ({}): aktualna ({}).", g.znacznik.tytul, g.znacznik.system, g.znacznik.wersja),
+            Ok(None) => {
+                println!("{} ({}): aktualna ({}).", g.znacznik.tytul, g.znacznik.system, g.znacznik.wersja);
+                Ok(())
+            }
+            Err(e) => Err(e),
+        };
+        // błąd jednej gry nie zatrzymuje pozostałych
+        if let Err(e) = wynik {
+            bledy += 1;
+            eprintln!("✘ {} ({}): {e:#}", g.znacznik.tytul, g.znacznik.system);
         }
+    }
+    if bledy > 0 {
+        anyhow::bail!("nie udało się zaktualizować gier: {bledy}");
     }
     Ok(())
 }
@@ -1236,7 +1267,8 @@ async fn kopia(gra: Option<String>, wszystkie: bool, weryfikuj: bool, ust: og_co
         }
         return Ok(());
     }
-    let posiadane = og_core::sklep::posiadane(&k).await.unwrap_or_default();
+    // bez listy posiadanych produktów kopia po cichu pominęłaby DLC
+    let posiadane = og_core::sklep::posiadane(&k).await?;
     if gra.is_none() && !wszystkie {
         // sam stan kopii
         let (mut akt, mut do_pobrania) = (0, 0u64);
@@ -1248,7 +1280,7 @@ async fn kopia(gra: Option<String>, wszystkie: bool, weryfikuj: bool, ust: og_co
                     continue;
                 }
             };
-            let kat = kp::katalog_gry(&ust, &plan.tytul);
+            let kat = kp::katalog_gry(&ust, &plan.id, &plan.tytul);
             let (stan, ile) = kp::ocen(&kat, kopie.get(id).map(|(_, o)| o), &plan);
             let znak = match stan {
                 StanKopii::Aktualna => { akt += 1; "✔ aktualna   " }
@@ -1273,7 +1305,7 @@ async fn kopia(gra: Option<String>, wszystkie: bool, weryfikuj: bool, ust: og_co
                 continue;
             }
         };
-        let kat = kp::katalog_gry(&ust, &plan.tytul);
+        let kat = kp::katalog_gry(&ust, &plan.id, &plan.tytul);
         let (stan, ile) = kp::ocen(&kat, kopie.get(id).map(|(_, o)| o), &plan);
         match stan {
             StanKopii::Aktualna => {

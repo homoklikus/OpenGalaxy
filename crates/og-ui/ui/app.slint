@@ -695,7 +695,11 @@ export component Okno inherits Window {
     callback zainstaluj(int, string);
     callback sprawdz(int);
     callback aktualizuj(int);
-    callback odinstaluj(int);
+    callback odinstaluj-zapytaj(int);
+    callback odinstaluj();
+    in-out property <bool> usun-widoczny: false;
+    in property <string> usun-tytul;
+    in property <string> usun-katalog;
     callback otworz-folder(int);
     callback odswiez();
     callback zapisz-ustawienia();
@@ -835,6 +839,7 @@ export component Okno inherits Window {
         if e.modifiers.alt && e.text == Key.LeftArrow { root.wstecz(); return accept; }
         if e.modifiers.alt && e.text == Key.RightArrow { root.dalej(); return accept; }
         if e.text == Key.Escape && root.dlg-widoczny { root.dlg-widoczny = false; return accept; }
+        if e.text == Key.Escape && root.usun-widoczny { root.usun-widoczny = false; return accept; }
         reject
       }
       HorizontalLayout {
@@ -3020,7 +3025,7 @@ Rectangle { horizontal-stretch: 1; }
                                             if i == 3 { root.dlg-otworz(root.wybrana, true); }
                                             if i == 4 { root.synchronizuj(root.wybrana); }
                                             if i == 5 { root.dlg-otworz(root.wybrana, false); }
-                                            if i == 6 { root.odinstaluj(root.wybrana); }
+                                            if i == 6 { root.odinstaluj-zapytaj(root.wybrana); }
                                         }
                                     }
                                 }
@@ -3089,6 +3094,35 @@ Rectangle { horizontal-stretch: 1; }
                     padding-top: 6px;
                     Przycisk { tekst: @tr("Cancel"); klik => { root.dlg-widoczny = false; } }
                     Przycisk { tekst: root.dlg-instalator ? @tr("Download installer") : @tr("Start installation"); glowny: true; aktywny: root.dlg-systemy.length > 0; klik => { root.dlg-potwierdz(); } }
+                }
+            }
+        }
+    }
+
+    // ---------------- potwierdzenie odinstalowania
+    if root.usun-widoczny: Rectangle {
+        background: #000000aa;
+        TouchArea { clicked => { root.usun-widoczny = false; } }
+        Rectangle {
+            width: 460px;
+            height: us.preferred-height;
+            border-radius: 14px;
+            background: Paleta.panel;
+            border-width: 1px;
+            border-color: Paleta.ramka-jasna;
+            TouchArea { }
+            us := VerticalLayout {
+                padding: 24px;
+                spacing: 10px;
+                Text { text: @tr("Uninstall {}?", root.usun-tytul); color: Paleta.tekst; font-size: 21px; font-weight: 700; wrap: word-wrap; }
+                Text { text: root.usun-katalog; color: Paleta.tekst-slaby; font-size: 12px; wrap: char-wrap; }
+                Text { text: @tr("The game files will be deleted. Saves and settings created by the game stay in this folder."); color: Paleta.tekst-slaby; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+                    padding-top: 6px;
+                    Przycisk { tekst: @tr("Cancel"); klik => { root.usun-widoczny = false; } }
+                    Przycisk { tekst: @tr("Uninstall"); glowny: true; klik => { root.usun-widoczny = false; root.odinstaluj(); } }
                 }
             }
         }

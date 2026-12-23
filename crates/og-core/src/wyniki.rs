@@ -9,7 +9,7 @@
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use crate::{Klient, stale};
+use crate::Klient;
 
 const GAMEPLAY: &str = "https://gameplay.gog.com";
 
@@ -23,25 +23,14 @@ pub struct Gra {
 
 /// Token gry z refresh tokenu użytkownika (`without_new_session=1`, jak SDK i zapisy w chmurze).
 pub async fn polacz(k: &Klient, client_id: &str, client_secret: &str) -> Result<Gra> {
-    let t = k.tokeny().await?;
-    let url = format!(
-        "{}/token?client_id={client_id}&client_secret={client_secret}&grant_type=refresh_token&refresh_token={}&without_new_session=1",
-        stale::AUTH,
-        t.refresh_token
-    );
-    let r = k.http().get(&url).send().await?;
-    if !r.status().is_success() {
-        let s = r.status();
-        let opis: Value = r.json().await.unwrap_or(Value::Null);
-        bail!("token gry {client_id}: HTTP {s} {}", opis["error_description"].as_str().or(opis["error"].as_str()).unwrap_or_default());
-    }
-    let v: Value = r.json().await?;
-    Ok(Gra {
-        client_id: client_id.into(),
-        token: v["access_token"].as_str().context("brak access_token")?.into(),
-        uid: v["user_id"].as_str().map(String::from).unwrap_or(t.user_id),
-    })
+    let t = crate::konto::token_gry(k, client_id, client_secret).await?;
+    Ok(Gra { client_id: client_id.into(), token: t.access_token, uid: t.user_id })
 }
+
+/// Wynik nie jest lepszy od zapisanego (HTTP 409).
+#[derive(Debug, thiserror::Error)]
+#[error("bez poprawy wyniku")]
+pub struct BezPoprawy;
 
 #[derive(Clone, Debug)]
 pub struct Tablica {
@@ -145,7 +134,7 @@ impl Gra {
 
     /// Definicje tablic gry; `klucze` – tylko te (puste = wszystkie).
     pub async fn tablice(&self, k: &Klient, klucze: &[String]) -> Result<Vec<Tablica>> {
-        let sciezka = if klucze.is_empty() { "leaderboards".to_string() } else { format!("leaderboards?keys={}", klucze.join(",")) };
+        let sciezka = if klucze.is_empty() { "leaderboards".to_string() } else { format!("leaderboards?keys={}", url::form_urlencoded::byte_serialize(klucze.join(",").as_bytes()).collect::<String>()) };
         let (s, v) = self.zapytanie(k, reqwest::Method::GET, &sciezka, None).await?;
         if !(200..300).contains(&s) {
             bail!("tabele wyników: HTTP {s}");
@@ -188,7 +177,7 @@ impl Gra {
         Ok((wpisy, razem))
     }
 
-    /// Zapis wyniku gracza. Brak poprawy (HTTP 409) bez `force` to nie błąd – zwraca dotychczasowe miejsce.
+    /// Zapis wyniku gracza. Brak poprawy (HTTP 409) bez `force` to błąd [`BezPoprawy`].
     pub async fn zapisz_wynik(&self, k: &Klient, tablica: u64, wynik: i32, wymus: bool, szczeg: &[u8]) -> Result<Zapis> {
         let mut cialo = json!({ "score": wynik, "force": wymus });
         if !szczeg.is_empty() {
@@ -197,7 +186,7 @@ impl Gra {
         let sciezka = format!("users/{}/leaderboards/{tablica}", self.uid);
         let (s, v) = self.zapytanie(k, reqwest::Method::POST, &sciezka, Some(cialo)).await?;
         if s == 409 {
-            bail!("bez poprawy wyniku");
+            return Err(BezPoprawy.into());
         }
         if !(200..300).contains(&s) {
             bail!("zapis wyniku w tablicy {tablica}: HTTP {s}");
